@@ -1,0 +1,120 @@
+{
+  "format": "prism-artwork",
+  "version": 1,
+  "name": "Afterimage Relay",
+  "model": {
+    "version": 1,
+    "duration": 14,
+    "loop": true,
+    "background": "#060b0b",
+    "layers": [
+      {
+        "id": "layer-twin-feedback-decks",
+        "name": "Twin feedback decks",
+        "engine": "milk",
+        "enabled": true,
+        "blend": "normal",
+        "opacity": 1,
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "settings": {
+          "version": 1,
+          "decks": [
+            {
+              "name": "Copper Helix",
+              "source": "MILKDROP_PRESET_VERSION=201\nPSVERSION=0\nPSVERSION_WARP=0\nPSVERSION_COMP=0\n[preset00]\nfRating=4\nfGammaAdj=1.4\nfDecay=0.966\nfVideoEchoZoom=1.028\nfVideoEchoAlpha=0.13\nnVideoEchoOrientation=0\nnWaveMode=0\nbAdditiveWaves=1\nbWaveDots=0\nbWaveThick=1\nfWaveAlpha=0.9\nfWaveScale=1.35\nfWaveSmoothing=0.55\nfWaveParam=0\nzoom=1.016\nrot=0.009\nwarp=0.34\ncx=0.5\ncy=0.5\nsx=1\nsy=1\nwave_x=0.34\nwave_y=0.5\nshapecode_0_enabled=1\nshapecode_0_sides=3\nshapecode_0_additive=1\nshapecode_0_num_inst=1\nshapecode_0_x=0.34\nshapecode_0_y=0.5\nshapecode_0_rad=0.16\nshapecode_0_ang=0\nshapecode_0_a=0.75\nshapecode_0_a2=0.09\nshapecode_0_border_a=0.72\nwavecode_0_enabled=1\nwavecode_0_samples=256\nwavecode_0_bSpectrum=0\nwavecode_0_bAdditive=1\nwavecode_0_bDrawThick=1\nwavecode_0_bUseDots=0\nwavecode_0_scaling=1\nwavecode_0_smoothing=0.4\nwavecode_0_a=0.8\nwave_r=0.96863\nwave_g=0.55686\nwave_b=0.30588\nwavecode_0_r=0.96863\nwavecode_0_g=0.55686\nwavecode_0_b=0.30588\nshapecode_0_r=0.96863\nshapecode_0_g=0.55686\nshapecode_0_b=0.30588\nshapecode_0_border_r=0.96863\nshapecode_0_border_g=0.55686\nshapecode_0_border_b=0.30588\nshapecode_0_r2=1.00000\nshapecode_0_g2=1.00000\nshapecode_0_b2=0.74118\nper_frame_1=q1=bass_att;\nper_frame_2=q2=mid_att;\nper_pixel_1=zoom=zoom+0.004*sin(rad*10-time*0.5);\nshape_0_per_frame1=ang=ang+time*0.29;\nshape_0_per_frame2=rad=rad*(0.85+0.18*bass_att);\nwave_0_per_point1=t1=sample*6.283-time*0.11;\nwave_0_per_point2=t2=0.16+0.035*cos(t1*5)+value1*0.08;\nwave_0_per_point3=x=0.36+t2*cos(t1);\nwave_0_per_point4=y=0.48+t2*sin(t1);\n"
+            },
+            {
+              "name": "Glacier Loop",
+              "source": "MILKDROP_PRESET_VERSION=201\nPSVERSION=0\nPSVERSION_WARP=0\nPSVERSION_COMP=0\n[preset00]\nfRating=4\nfGammaAdj=1.4\nfDecay=0.966\nfVideoEchoZoom=1.028\nfVideoEchoAlpha=0.13\nnVideoEchoOrientation=0\nnWaveMode=5\nbAdditiveWaves=1\nbWaveDots=0\nbWaveThick=1\nfWaveAlpha=0.9\nfWaveScale=1.35\nfWaveSmoothing=0.55\nfWaveParam=0\nzoom=1.016\nrot=-0.014\nwarp=0.34\ncx=0.5\ncy=0.5\nsx=1\nsy=1\nwave_x=0.64\nwave_y=0.5\nshapecode_0_enabled=1\nshapecode_0_sides=5\nshapecode_0_additive=1\nshapecode_0_num_inst=1\nshapecode_0_x=0.64\nshapecode_0_y=0.5\nshapecode_0_rad=0.16\nshapecode_0_ang=0\nshapecode_0_a=0.75\nshapecode_0_a2=0.09\nshapecode_0_border_a=0.72\nwavecode_0_enabled=1\nwavecode_0_samples=256\nwavecode_0_bSpectrum=0\nwavecode_0_bAdditive=1\nwavecode_0_bDrawThick=1\nwavecode_0_bUseDots=0\nwavecode_0_scaling=1\nwavecode_0_smoothing=0.4\nwavecode_0_a=0.8\nwave_r=0.21176\nwave_g=0.89804\nwave_b=0.89412\nwavecode_0_r=0.21176\nwavecode_0_g=0.89804\nwavecode_0_b=0.89412\nshapecode_0_r=0.21176\nshapecode_0_g=0.89804\nshapecode_0_b=0.89412\nshapecode_0_border_r=0.21176\nshapecode_0_border_g=0.89804\nshapecode_0_border_b=0.89412\nshapecode_0_r2=0.47059\nshapecode_0_g2=0.66275\nshapecode_0_b2=1.00000\nper_frame_1=q1=bass_att;\nper_frame_2=q2=mid_att;\nper_pixel_1=rot=rot+0.003*sin(ang*3+time*0.22);\nshape_0_per_frame1=ang=ang+time*-0.35;\nshape_0_per_frame2=rad=rad*(0.85+0.18*bass_att);\nwave_0_per_point1=t1=sample*6.283+time*0.13;\nwave_0_per_point2=t2=0.16+0.025*sin(t1*7)+value1*0.07;\nwave_0_per_point3=x=0.63+t2*cos(t1);\nwave_0_per_point4=y=0.52+t2*sin(t1);\n"
+            }
+          ],
+          "mix": 0.32,
+          "mode": "circle",
+          "softness": 0.17,
+          "angle": 0,
+          "beat": "pulse",
+          "sensitivity": 0.58,
+          "beatDepth": 0.28,
+          "switchEvery": 4,
+          "reverse": false
+        },
+        "tracks": [
+          {
+            "target": "engine.mix",
+            "band": "none",
+            "amount": 0,
+            "keys": [
+              {
+                "t": 0,
+                "v": 0.1,
+                "curve": "smooth"
+              },
+              {
+                "t": 7,
+                "v": 0.82,
+                "curve": "smooth"
+              },
+              {
+                "t": 14,
+                "v": 0.1,
+                "curve": "smooth"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "layer-luminous-wake",
+        "name": "Luminous wake",
+        "engine": "shader",
+        "enabled": true,
+        "blend": "screen",
+        "opacity": 0.3,
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "settings": {
+          "source": "/*{\n  \"ISFVSN\":\"2\", \"DESCRIPTION\":\"Feedback ink with a moving light source\",\n  \"INPUTS\":[{\"NAME\":\"density\",\"TYPE\":\"float\",\"MIN\":1,\"MAX\":14,\"DEFAULT\":5.0},{\"NAME\":\"decay\",\"TYPE\":\"float\",\"MIN\":0.3,\"MAX\":0.98,\"DEFAULT\":0.91},{\"NAME\":\"tint\",\"TYPE\":\"color\",\"DEFAULT\":[0.3,0.87,0.72,1]}],\n  \"PASSES\":[{\"TARGET\":\"history\",\"PERSISTENT\":true},{}]\n}*/\nvoid main() {\n  vec2 uv = isf_FragNormCoord;\n  vec2 p = (uv - 0.5) * vec2(RENDERSIZE.x/RENDERSIZE.y, 1.0);\n  if (PASSINDEX == 0) {\n    float a = atan(p.y,p.x);\n    float wave = length(p) - 0.23 - 0.08*cos(density*a+TIME) - 0.045*cos(3.0*a-TIME*0.7);\n    vec3 light = tint.rgb * exp(-155.0*abs(wave)) * (0.55+0.45*cos(2.0*a+TIME));\n    vec2 q = uv-0.5;\n    vec3 trail = IMG_NORM_PIXEL(history,0.5+mat2(0.995,0.012,-0.012,0.995)*q).rgb;\n    gl_FragColor = vec4(light + decay*trail,1.0);\n  } else {\n    vec3 c=IMG_THIS_NORM_PIXEL(history).rgb;\n    gl_FragColor=vec4(c+vec3(0.36,0.17,0.04)*c.g*c.g,1.0);\n  }\n}",
+          "values": {
+            "density": 4.4,
+            "decay": 0.91,
+            "tint": [
+              0.34,
+              0.5,
+              1,
+              1
+            ]
+          }
+        },
+        "tracks": [
+          {
+            "target": "engine.density",
+            "band": "none",
+            "amount": 0,
+            "keys": [
+              {
+                "t": 0,
+                "v": 4.4,
+                "curve": "smooth"
+              },
+              {
+                "t": 7,
+                "v": 8,
+                "curve": "smooth"
+              },
+              {
+                "t": 14,
+                "v": 4.4,
+                "curve": "smooth"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

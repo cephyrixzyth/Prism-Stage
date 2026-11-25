@@ -1,0 +1,283 @@
+{
+  "format": "prism-artwork",
+  "version": 1,
+  "name": "Gilded Current",
+  "model": {
+    "version": 1,
+    "duration": 18,
+    "loop": true,
+    "background": "#060b0b",
+    "layers": [
+      {
+        "id": "layer-copper-silk",
+        "name": "Copper silk",
+        "engine": "flame",
+        "enabled": true,
+        "blend": "normal",
+        "opacity": 1,
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "settings": {
+          "morph": {
+            "amount": 0,
+            "endLayers": null
+          },
+          "name": "Ember silk",
+          "size": [
+            960,
+            540
+          ],
+          "seed": 6773241,
+          "camera": {
+            "x": 0,
+            "y": 0,
+            "zoom": 1.05,
+            "rotation": 0
+          },
+          "tone": {
+            "gamma": 2.2,
+            "brightness": 4,
+            "background": "#060912"
+          },
+          "layers": [
+            {
+              "name": "Layer 1",
+              "visible": true,
+              "opacity": 1,
+              "transforms": [
+                {
+                  "name": "Transform 1",
+                  "weight": 0.48,
+                  "color": 0.1,
+                  "speed": 0.5,
+                  "coefs": [
+                    0.58,
+                    0.33,
+                    -0.33,
+                    0.58,
+                    -0.52,
+                    0.13
+                  ],
+                  "post": [
+                    1,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0
+                  ],
+                  "variations": [
+                    [
+                      "linear",
+                      1
+                    ]
+                  ],
+                  "chaos": null
+                },
+                {
+                  "name": "Transform 2",
+                  "weight": 0.45,
+                  "color": 0.78,
+                  "speed": 0.5,
+                  "coefs": [
+                    0.55,
+                    -0.44,
+                    0.44,
+                    0.55,
+                    0.52,
+                    0.1
+                  ],
+                  "post": [
+                    1,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0
+                  ],
+                  "variations": [
+                    [
+                      "linear",
+                      1
+                    ]
+                  ],
+                  "chaos": null
+                },
+                {
+                  "name": "Transform 3",
+                  "weight": 0.25,
+                  "color": 0.96,
+                  "speed": 0.5,
+                  "coefs": [
+                    0.71,
+                    -0.27,
+                    0.27,
+                    0.71,
+                    -0.1,
+                    -0.6
+                  ],
+                  "post": [
+                    1,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0
+                  ],
+                  "variations": [
+                    [
+                      "swirl",
+                      0.46
+                    ],
+                    [
+                      "linear",
+                      0.52
+                    ]
+                  ],
+                  "chaos": null
+                }
+              ],
+              "final": null,
+              "gradient": [
+                {
+                  "position": 0,
+                  "color": "#180e35"
+                },
+                {
+                  "position": 0.25,
+                  "color": "#653662"
+                },
+                {
+                  "position": 0.5,
+                  "color": "#e56959"
+                },
+                {
+                  "position": 0.75,
+                  "color": "#ffa977"
+                },
+                {
+                  "position": 1,
+                  "color": "#f4eabf"
+                }
+              ]
+            }
+          ]
+        },
+        "tracks": [
+          {
+            "target": "engine.rotation",
+            "band": "none",
+            "amount": 0,
+            "keys": [
+              {
+                "t": 0,
+                "v": -12,
+                "curve": "smooth"
+              },
+              {
+                "t": 9,
+                "v": 24,
+                "curve": "smooth"
+              },
+              {
+                "t": 18,
+                "v": -12,
+                "curve": "smooth"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "layer-echo-contours",
+        "name": "Echo contours",
+        "engine": "rings",
+        "enabled": true,
+        "blend": "screen",
+        "opacity": 0.46,
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "settings": {
+          "mode": "outline",
+          "direction": "outward",
+          "rotation": "sine",
+          "centerMotion": "orbit",
+          "cycle": "loop",
+          "weights": [
+            0,
+            0,
+            0,
+            6,
+            0,
+            84,
+            0,
+            10,
+            0,
+            0
+          ],
+          "seed": 4189,
+          "rings": 62,
+          "rate": 18,
+          "shapeHold": 18,
+          "centerX": 0.5,
+          "centerY": 0.5,
+          "drift": 0.12,
+          "damping": 0.68,
+          "spin": 25,
+          "spacing": 1.15,
+          "aspect": 1,
+          "trail": 0.5,
+          "erase": true,
+          "cycleSpeed": 0.08,
+          "lineWidth": 1.1,
+          "palette": [
+            {
+              "at": 0,
+              "color": "#12bba8"
+            },
+            {
+              "at": 0.34,
+              "color": "#07394c"
+            },
+            {
+              "at": 0.66,
+              "color": "#f9b262"
+            },
+            {
+              "at": 1,
+              "color": "#fcda99"
+            }
+          ]
+        },
+        "tracks": [
+          {
+            "target": "engine.spacing",
+            "band": "bass",
+            "amount": 0.05,
+            "keys": [
+              {
+                "t": 0,
+                "v": 0.78,
+                "curve": "smooth"
+              },
+              {
+                "t": 9,
+                "v": 1.48,
+                "curve": "smooth"
+              },
+              {
+                "t": 18,
+                "v": 0.78,
+                "curve": "smooth"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

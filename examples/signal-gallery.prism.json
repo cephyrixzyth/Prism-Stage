@@ -1,0 +1,254 @@
+{
+  "format": "prism-stage",
+  "version": 1,
+  "name": "Signal Gallery",
+  "scene": "factory-v1-receding-arcades-042",
+  "controls": {
+    "intensity": 0.65,
+    "scale": 0.5,
+    "motion": 0.4,
+    "hue": 0
+  },
+  "resolution": "uhd",
+  "fade": 1.5,
+  "assets": [],
+  "projection": {
+    "version": 1,
+    "layout": "wall",
+    "overlap": 0.12,
+    "selected": 0,
+    "grid": false,
+    "outputs": [
+      {
+        "mesh": null,
+        "masks": [],
+        "tone": {
+          "brightness": 1,
+          "gamma": 1,
+          "red": 1,
+          "green": 1,
+          "blue": 1
+        },
+        "pattern": "grid",
+        "crop": [
+          0,
+          0,
+          0.5319148936170213,
+          0.5319148936170213
+        ],
+        "corners": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "feather": {
+          "left": 0,
+          "right": 0.12,
+          "top": 0,
+          "bottom": 0.12
+        }
+      },
+      {
+        "mesh": null,
+        "masks": [],
+        "tone": {
+          "brightness": 1,
+          "gamma": 1,
+          "red": 1,
+          "green": 1,
+          "blue": 1
+        },
+        "pattern": "grid",
+        "crop": [
+          0.46808510638297873,
+          0,
+          0.5319148936170213,
+          0.5319148936170213
+        ],
+        "corners": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "feather": {
+          "left": 0.12,
+          "right": 0,
+          "top": 0,
+          "bottom": 0.12
+        }
+      },
+      {
+        "mesh": null,
+        "masks": [],
+        "tone": {
+          "brightness": 1,
+          "gamma": 1,
+          "red": 1,
+          "green": 1,
+          "blue": 1
+        },
+        "pattern": "grid",
+        "crop": [
+          0,
+          0.46808510638297873,
+          0.5319148936170213,
+          0.5319148936170213
+        ],
+        "corners": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "feather": {
+          "left": 0,
+          "right": 0.12,
+          "top": 0.12,
+          "bottom": 0
+        }
+      },
+      {
+        "mesh": null,
+        "masks": [],
+        "tone": {
+          "brightness": 1,
+          "gamma": 1,
+          "red": 1,
+          "green": 1,
+          "blue": 1
+        },
+        "pattern": "grid",
+        "crop": [
+          0.46808510638297873,
+          0.46808510638297873,
+          0.5319148936170213,
+          0.5319148936170213
+        ],
+        "corners": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "feather": {
+          "left": 0.12,
+          "right": 0,
+          "top": 0.12,
+          "bottom": 0
+        }
+      }
+    ]
+  },
+  "cues": [
+    {
+      "scene": "factory-v1-receding-arcades-042",
+      "seconds": 18,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      }
+    },
+    {
+      "scene": "factory-v1-crossing-wavefronts-052",
+      "seconds": 18,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      }
+    },
+    {
+      "scene": "factory-v1-bandpass-arcade-076",
+      "seconds": 12,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      }
+    },
+    {
+      "scene": "factory-v1-inlaid-courts-033",
+      "seconds": 18,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      }
+    },
+    {
+      "scene": "factory-v1-harmonic-loom-099",
+      "seconds": 16,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      }
+    },
+    {
+      "scene": "factory-v1-spectral-traverse-102",
+      "seconds": 16,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+MILKDROP_PRESET_VERSION=201
+PSVERSION=2
+PSVERSION_WARP=0
+PSVERSION_COMP=2
+[preset00]
+fRating=3.000
+fGammaAdj=1.650
+fDecay=0.975
+fVideoEchoZoom=1.01
+fVideoEchoAlpha=0
+nWaveMode=0
+bAdditiveWaves=1
+bWaveDots=0
+bWaveThick=1
+fWaveAlpha=0.95
+fWaveScale=1.35
+fWaveSmoothing=0.60
+fWaveParam=0.00
+zoom=1.023
+rot=0.019
+warp=0.45
+cx=0.500
+cy=0.500
+sx=1.000
+sy=1.000
+wave_r=0.110
+wave_g=0.900
+wave_b=0.780
+wave_x=0.500
+wave_y=0.500
+per_frame_1=rot=0.018+0.009*sin(time*0.37);
+per_frame_2=wave_r=0.3+0.27*sin(time*0.61);
+per_frame_3=wave_b=0.5+0.4*cos(time*0.33);
+comp_1=`shader_body
+comp_2=`{
+comp_3=`  float2 sample_uv = uv;
+comp_4=`  float halo = 0.95 + 0.12*cos(rad * 4 - time * 0.55);
+comp_5=`  ret = tex2D(sampler_main, sample_uv).xyz * halo;
+comp_6=`}

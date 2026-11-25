@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111412" />
+    <link rel="icon" href="mark.svg" />
+    <title>Prism Stage · Visual studio</title>
+    <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="mapping.css" />
+    <link rel="stylesheet" href="remote.css" />
+    <link rel="stylesheet" href="workshop.css" />
+    <link rel="stylesheet" href="guide-path.css" />
+    <link rel="stylesheet" href="media-lab.css" />
+    <link rel="stylesheet" href="ring-field.css" />
+    <link rel="stylesheet" href="milk-lab.css" />
+    <link rel="stylesheet" href="preset-browser.css" />
+  </head>
+  <body>
+    <aside class="rail">
+      <a class="brand" href="#stage"
+        ><img src="mark.svg" width="38" height="38" alt="" /><span>Prism Stage</span></a
+      >
+      <nav aria-label="Workspace">
+        <a href="#stage" data-page="stage" aria-label="Live stage"
+          ><i data-icon="stage"></i><span>Live stage</span></a
+        >
+        <a href="#presets" data-page="presets" aria-label="Preset library"
+          ><i data-icon="library"></i><span>Preset library</span></a
+        >
+        <a href="#workshop" data-page="workshop" aria-label="Scene workshop"
+          ><i data-icon="controls"></i><span>Scene workshop</span></a
+        >
+        <a href="#editor" data-page="editor" aria-label="Preset editor"
+          ><i data-icon="edit"></i><span>Preset editor</span></a
+        >
+        <a href="#cues" data-page="cues" aria-label="Cue list"
+          ><i data-icon="queue"></i><span>Cue list</span><small id="cue-badge">0</small></a
+        >
+        <a href="#mapping" data-page="mapping" aria-label="Projection"
+          ><i data-icon="map"></i><span>Projection</span></a
+        >
+      </nav>
+      <div class="rail-foot">
+        <button id="save" aria-label="Export show">
+          <i data-icon="save"></i><span>Export show</span>
+        </button>
+        <button id="open" aria-label="Open show">
+          <i data-icon="folder"></i><span>Open show</span>
+        </button>
+        <a href="guide.html" target="_blank" rel="noopener"
+          ><i data-icon="book"></i><span>Operator guide</span></a
+        >
+        <div class="workspace-status"><span class="dot"></span> Local workspace</div>
+      </div>
+    </aside>
+    <main>
+      <header class="mast">
+        <div class="project">
+          <i data-icon="folder"></i
+          ><input id="show-name" aria-label="Show name" maxlength="72" value="Studio session" /><span
+            class="divider"
+            >/</span
+          ><span id="page-crumb">Live stage</span>
+        </div>
+        <span class="connection"
+          ><span class="dot"></span><span id="output-count">0 outputs open</span></span
+        >
+      </header>
+      <div class="content">
+        <div class="view-header">
+          <div>
+            <h1 id="page-title">Live stage</h1>
+            <p id="page-description">Shape a scene and send it to your displays.</p>
+          </div>
+          <button class="primary" id="open-output"><i data-icon="external"></i> Open output</button>
+        </div>
+        <div id="stage-page">
+          <div class="workbench">
+            <section class="panel monitor">
+              <div class="panel-title">
+                <h2><i data-icon="monitor"></i>Program monitor</h2>
+                <span id="run-state" class="chip"><b></b> Running</span>
+              </div>
+              <div class="screen" id="monitor-screen">
+                <canvas
+                  id="program"
+                  width="1280"
+                  height="720"
+                  aria-label="Rendered program output"
+                ></canvas>
+                <div class="overlay">
+                  <span id="scene-family"></span><strong id="scene-name"></strong>
+                </div>
+              </div>
+              <div class="transport">
+                <button
+                  id="play"
+                  class="icon-button"
+                  title="Pause animation (Space)"
+                  aria-label="Pause animation"
+                >
+                  <i data-icon="pause"></i>
+                </button>
+                <span id="clock" class="time">00:00:00</span><span class="transport-line"></span
+                ><span id="fps" class="fps" title="Studio animation frame rate"></span>
+                <select id="resolution" class="format" aria-label="Program resolution">
+                  <option value="hd">720p</option>
+                  <option value="full">1080p</option>
+                  <option value="uhd">2160p</option>
+                  <option value="dual">Dual HD</option>
+                  <option value="portrait">Portrait HD</option>
+                </select>
+                <button
+                  id="still"
+                  class="icon-button"
+                  aria-label="Save program image"
+                  title="Save program image"
+                >
+                  <i data-icon="camera"></i>
+                </button>
+                <button
+                  id="blackout"
+                  class="blackout"
+                  title="Black out all outputs (B)"
+                  aria-pressed="false"
+                >
+                  <i data-icon="black"></i> Blackout
+                </button>
+              </div>
+            </section>
+            <section class="panel inspector">
+              <div class="panel-title">
+                <h2><i data-icon="controls"></i>Scene controls</h2>
+                <button
+                  id="reset-controls"
+                  class="icon-button"
+                  title="Reset parameters"
+                  aria-label="Reset parameters"
+                >
+                  <i data-icon="reset"></i>
+                </button>
+              </div>
+              <div id="parameters" class="parameters"></div>
+              <div class="audio-block">
+                <div class="audio-heading">
+                  <label for="audio-source"><i data-icon="wave"></i> Audio input</label
+                  ><canvas id="meter" width="88" height="16" aria-label="Input level"></canvas>
+                </div>
+                <select id="audio-source">
+                  <option value="pulse">Internal pulse</option>
+                  <option value="mic">Microphone / line in</option>
+                  <option value="track">Local audio file…</option>
+                  <option value="off">Silent</option>
+                </select>
+                <div id="track-tools" hidden>
+                  <audio id="audio-player" controls></audio
+                  ><button class="text-button" id="replace-track">Choose another file</button>
+                </div>
+              </div>
+            </section>
+          </div>
+          <div id="performance-midi" class="performance-midi"></div>
+          <details class="capture-settings">
+            <summary>Program recording</summary>
+            <div>
+              <label><input id="record-audio" type="checkbox" />Include selected audio input</label
+              ><button id="record-program" class="secondary" aria-pressed="false">
+                Record program
+              </button>
+            </div>
+          </details>
+          <section class="library">
+            <div class="library-title">
+              <div class="heading-inline">
+                <h2>Scene library</h2>
+                <span id="scene-count" class="count"></span>
+              </div>
+              <div class="library-actions">
+                <label class="search"
+                  ><i data-icon="search"></i
+                  ><input
+                    id="search"
+                    type="search"
+                    aria-label="Search scenes"
+                    placeholder="Search scenes" /></label
+                ><select aria-label="Filter engine" id="family">
+                  <option value="">All engines</option></select
+                ><a href="#presets" class="secondary pb-browse-link"
+                  ><i data-icon="library"></i> Browse presets</a
+                ><a href="#workshop" class="secondary" style="text-decoration: none"
+                  ><i data-icon="plus"></i>Create scene</a
+                ><button id="import" class="secondary"><i data-icon="import"></i> Import preset</button>
+              </div>
+            </div>
+            <div id="gallery"></div>
+            <p id="empty-search" hidden>No scenes match this search.</p>
+          </section>
+        </div>
+        <div id="presets-page" hidden></div>
+        <div id="workshop-page" hidden></div>
+        <div id="editor-page" hidden>
+          <div class="editor-layout">
+            <section class="panel editor-source">
+              <div class="panel-title">
+                <h2><i data-icon="edit"></i>Preset source</h2>
+                <button id="edit-current" class="secondary">Load selected preset</button>
+              </div>
+              <div class="edit-fields">
+                <label>Name<input id="edit-name" maxlength="128" value="Ember Arc" /></label
+                ><label
+                  >Format<select id="edit-kind">
+                    <option value="flame">2D flame XML</option>
+                    <option value="milk">Classic MilkDrop</option>
+                  </select></label
+                >
+              </div>
+              <textarea
+                id="edit-text"
+                aria-label="Preset source code"
+                spellcheck="false"
+                autocapitalize="off"
+                autocomplete="off"
+              ></textarea>
+              <div class="edit-actions">
+                <button class="secondary" id="edit-template">Load example</button
+                ><button class="secondary" id="edit-download">
+                  <i data-icon="save"></i>Download preset
+                </button>
+              </div>
+            </section>
+            <section class="panel editor-preview">
+              <div class="panel-title">
+                <h2><i data-icon="monitor"></i>Preview</h2>
+              </div>
+              <div class="draft-image"><canvas width="480" height="270" id="edit-canvas"></canvas></div>
+              <div class="edit-result">
+                <p id="edit-status" role="status">Edit the source, then render a preview.</p>
+                <div class="edit-actions">
+                  <button id="edit-preview" class="secondary">Render preview</button
+                  ><button id="edit-take" class="primary" disabled>Take live</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div id="cues-page" hidden>
+          <section class="panel cue-panel">
+            <div class="panel-title">
+              <h2><i data-icon="queue"></i>Show sequence</h2>
+              <button id="add-cue" class="secondary"><i data-icon="plus"></i>Add current scene</button>
+            </div>
+            <div class="cue-settings">
+              <button class="primary" id="sequence"><i data-icon="play"></i>Run sequence</button>
+              <button class="secondary" id="cue-back" title="Return to the previous take" disabled>Back</button>
+              <button class="secondary" id="cue-next" title="Take the next cue with the show crossfade">Go</button>
+              <button class="secondary" id="cue-cut" title="Take the next cue immediately">Cut next</button>
+              <button class="secondary" id="cue-hold" aria-pressed="false" disabled>Hold cue</button>
+              <label>Playback order
+                <select id="cue-order">
+                  <option value="ordered">Cue list</option>
+                  <option value="shuffle">Shuffle without repeats</option>
+                </select>
+              </label>
+              <label
+                >Crossfade
+                <select id="fade">
+                  <option value="0">Cut</option>
+                  <option value="0.5">0.5 s</option>
+                  <option value="1.5">1.5 s</option>
+                  <option value="3">3 s</option>
+                  <option value="5">5 s</option>
+                </select></label
+              ><span id="cue-status" role="status"></span>
+            </div>
+            <details class="cue-show-clock">
+              <summary>Show clock</summary>
+              <div class="cue-settings">
+                <label>Elapsed seconds<input id="cue-position" type="number" min="0" step="any" value="0"></label>
+                <button id="cue-locate" class="secondary">Locate cue</button>
+                <label>Show start timecode<input id="cue-clock-origin" type="text" value="00:00:00:00" maxlength="11" spellcheck="false"></label>
+                <label><input id="cue-chase" type="checkbox"> Follow MIDI timecode</label>
+              </div>
+              <p id="cue-clock-state"></p>
+            </details>
+            <ol id="cue-list"></ol>
+            <p class="cue-empty" id="cue-empty">
+              Select a scene on the live stage, then add it here to build a sequence.
+            </p>
+            <label class="cue-example">Example shows
+              <select id="cue-example" aria-label="Open an example show">
+                <option value="">Open an example show…</option>
+                <option value="courtyard-at-dusk">Courtyard at Dusk · single projector</option>
+                <option value="lantern-rehearsal">Lantern Rehearsal · four cues</option>
+                <option value="twin-arch">Twin Arch · two projectors</option>
+                <option value="signal-gallery">Signal Gallery · four-output wall</option>
+                <option value="kinetic-score">Kinetic Score · four-output wall</option>
+                <option value="five-windows">Five Windows · staggered five-output wall</option>
+              </select>
+            </label>
+          </section>
+        </div>
+        <div id="mapping-page" hidden></div>
+        <div id="notice" role="status" aria-live="polite" hidden></div>
+      </div>
+    </main>
+    <input hidden type="file" id="show-file" accept=".json,.prism" /><input
+      hidden
+      type="file"
+      id="preset-file"
+      accept=".milk,.milk2,.flame,.xml,.fs,.frag,.json,.prismart"
+    /><input hidden type="file" id="audio-file" accept="audio/*" />
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

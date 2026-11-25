@@ -1,0 +1,129 @@
+{
+  "format": "prism-artwork",
+  "version": 1,
+  "name": "Feedback Lantern",
+  "model": {
+    "version": 1,
+    "aspect": "output",
+    "duration": 16,
+    "loop": true,
+    "background": "#000000",
+    "layers": [
+      {
+        "id": "layer-lantern-lamp",
+        "engine": "rings",
+        "name": "Emitter · tracer petals",
+        "enabled": true,
+        "blend": "normal",
+        "settings": {
+          "mode": "vertices",
+          "direction": "outward",
+          "rotation": "constant",
+          "centerMotion": "orbit",
+          "cycle": "mirror",
+          "weights": [
+            0,
+            0,
+            48,
+            0,
+            0,
+            0,
+            32,
+            0,
+            20,
+            0
+          ],
+          "seed": 66431,
+          "rings": 104,
+          "rate": 19.7,
+          "shapeHold": 34,
+          "centerX": 0.49,
+          "centerY": 0.5,
+          "drift": 0.46,
+          "damping": 0.53,
+          "spin": 45,
+          "spacing": 0.89,
+          "aspect": 1.15,
+          "trail": 0,
+          "erase": true,
+          "cycleSpeed": 0.08,
+          "lineWidth": 3.35,
+          "palette": [
+            {
+              "at": 0,
+              "color": "#319ba7"
+            },
+            {
+              "at": 0.25,
+              "color": "#0e466b"
+            },
+            {
+              "at": 0.53,
+              "color": "#64d6c3"
+            },
+            {
+              "at": 0.71,
+              "color": "#d8985d"
+            },
+            {
+              "at": 1,
+              "color": "#ffe0a6"
+            }
+          ]
+        },
+        "opacity": 1,
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "tracks": []
+      },
+      {
+        "id": "layer-lantern-feedback",
+        "engine": "shader",
+        "name": "Feedback Lantern",
+        "enabled": true,
+        "blend": "normal",
+        "settings": {
+          "source": "/*{\n  \"ISFVSN\":\"2\",\n  \"DESCRIPTION\":\"Accumulate the live layers below this filter into a rotating, scaling video feedback loop.\",\n  \"INPUTS\":[\n    {\"NAME\":\"inputImage\",\"TYPE\":\"image\",\"LABEL\":\"Lower-layer image\"},\n    {\"NAME\":\"liveGain\",\"TYPE\":\"float\",\"LABEL\":\"Live input gain\",\"MIN\":0,\"MAX\":2,\"DEFAULT\":0.72},\n    {\"NAME\":\"retention\",\"TYPE\":\"float\",\"LABEL\":\"Feedback retention\",\"MIN\":0,\"MAX\":1,\"DEFAULT\":0.91},\n    {\"NAME\":\"turn\",\"TYPE\":\"float\",\"LABEL\":\"Feedback rotation (degrees/frame)\",\"MIN\":-12,\"MAX\":12,\"DEFAULT\":0.8},\n    {\"NAME\":\"magnification\",\"TYPE\":\"float\",\"LABEL\":\"Feedback zoom (per frame)\",\"MIN\":0.85,\"MAX\":1.15,\"DEFAULT\":1.015},\n    {\"NAME\":\"blackLevel\",\"TYPE\":\"float\",\"LABEL\":\"Input black level\",\"MIN\":0,\"MAX\":0.35,\"DEFAULT\":0.035}\n  ],\n  \"PASSES\":[{\"TARGET\":\"echo\",\"PERSISTENT\":true},{}]\n}*/\nvoid main() {\n  vec2 uv = isf_FragNormCoord;\n  if (PASSINDEX == 0) {\n    vec3 incoming = max(IMG_NORM_PIXEL(inputImage,uv).rgb - blackLevel, vec3(0.0)) / (1.0 - blackLevel);\n    float aspect = RENDERSIZE.x / RENDERSIZE.y;\n    vec2 point = (uv - 0.5) * vec2(aspect, 1.0);\n    float angle = radians(turn);\n    float co = cos(angle), si = sin(angle);\n    vec2 sampleAt = (mat2(co,-si,si,co) * point) / magnification;\n    sampleAt = sampleAt / vec2(aspect,1.0) + 0.5;\n    vec3 old = vec3(0.0);\n    if (all(greaterThanEqual(sampleAt,vec2(0.0))) && all(lessThanEqual(sampleAt,vec2(1.0)))) {\n      old = IMG_NORM_PIXEL(echo,sampleAt).rgb;\n    }\n    gl_FragColor = vec4(incoming * liveGain + old * retention,1.0);\n  } else {\n    gl_FragColor = vec4(IMG_THIS_NORM_PIXEL(echo).rgb,1.0);\n  }\n}",
+          "values": {
+            "liveGain": 0.95,
+            "retention": 0.93,
+            "turn": 0.74,
+            "magnification": 1.013,
+            "blackLevel": 0.04
+          }
+        },
+        "opacity": 1,
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "tracks": [
+          {
+            "target": "engine.turn",
+            "band": "mid",
+            "amount": 0.012,
+            "keys": [
+              {
+                "t": 0,
+                "v": 0.62,
+                "curve": "smooth"
+              },
+              {
+                "t": 8,
+                "v": -0.45,
+                "curve": "smooth"
+              },
+              {
+                "t": 16,
+                "v": 0.62,
+                "curve": "smooth"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,264 @@
+{
+  "observed": "2026-11-18",
+  "platform": "macOS 26.7.2, arm64",
+  "publishedAvailability": {
+    "references": 18,
+    "macFreeOrEvaluation": 13,
+    "windowsOnly": 5,
+    "supplemental": [
+      "QLab"
+    ]
+  },
+  "JWildfire": {
+    "testedVersion": "8.50",
+    "distribution": "https://jwildfire.overwhale.com/downloads/j-wildfire-8.50.zip",
+    "archiveSha256": "cff46e40a1264f7c0a219c3239872f47b824d3d2d04cf26765dfb2b618a45534",
+    "rea": {
+      "artifact": "ev_dada961cc8f6d06897733036d69f3a177fc74340ea4e3c9ca79d23cc2277ab7c",
+      "summary": "ev_c82611918e90abc4b6bb64a5a9a4873f14fc4139f1ae54fbc59041eda2a0dbfc"
+    },
+    "render": {
+      "class": "org.jwildfire.cli.FlameRenderer",
+      "arguments": [
+        "-f",
+        "<input.flame>",
+        "-w",
+        "400",
+        "-h",
+        "240",
+        "-q",
+        "30"
+      ],
+      "quality": 30,
+      "size": [
+        400,
+        240
+      ],
+      "samples": [
+        {
+          "inputSha256": "03c594bcb49e202020a8ba5a5e60352c04dbd69c69e6da4085b373160e54f63d",
+          "pngSha256": "69d6537ca146ef21c40e0a12b266f64b244f42eadcd9fbf7ba7c5acbfe649206",
+          "distinctRGB": 1,
+          "name": "Ember Arc before palette change"
+        },
+        {
+          "inputSha256": "73dfefc9053fae13471b0a372e98e288e76388c1e82f3a20bdbfa04fa1b55aaa",
+          "pngSha256": "844432fc6a5d20c89c1a1a56c26a8c017cb2721c2241ce497ce7135f019bdd85",
+          "distinctRGB": 13349,
+          "name": "Ember Arc after palette change"
+        },
+        {
+          "inputSha256": "4b47ecf9b45cfcdb1624defd9e7bcb72bd786e607682ef16aa26cd831620a730",
+          "pngSha256": "51491004360e9e843b8639256fc5be90c012db4bd5be27e8f15f8b3c4b56999b",
+          "distinctRGB": 8727,
+          "name": "Prism factory fern"
+        },
+        {
+          "inputSha256": "40f07e6eff52bb90dfdb8bbf7bad14733c3ea7e0f1aef8ce0a766a3ac2d57d8d",
+          "pngSha256": "79ac628dc280fa33b8c6afafaa97f437d6032d72b5139f4608108e6377a451a4",
+          "distinctRGB": 13250,
+          "name": "Publisher TINA reference"
+        }
+      ]
+    }
+  },
+  "Hydra": {
+    "testedVersion": "1.4.0",
+    "distribution": "https://registry.npmjs.com/hydra-synth/-/hydra-synth-1.4.0.tgz",
+    "archiveSha256": "7ce76f2b8837c99140fcd6ca4d0cea1939887d8093d55f154e32842068918ce4",
+    "bundleSha256": "b4881aa9dfbd990a9e37fe6766581816fc273cdd42471e13bf6e79b705a5a7a1",
+    "rea": {
+      "artifact": "ev_aaac867de4ff29d348d3e565255c88acf86377fd86ac312f1d84a64c14a3a953",
+      "summary": "ev_b746b005ec3eba8ab4386d97d514dd37990a4b0e27d33526adb5686d289868c4"
+    },
+    "runtimeEvidence": [
+      "ev_eddbcefeeb704974260748fcba3cc301adb29de4dce62c221a6e3eb430d3beda",
+      "ev_2a9d68c1cce802d76f639f8a08f4d09a87c4515d3608e5ad2be1311ba5515337"
+    ],
+    "renderer": "Chrome, SwiftShader, published bundle offline",
+    "gain": 0.5,
+    "redPerFrame": [
+      128,
+      64,
+      32,
+      16,
+      8,
+      4
+    ],
+    "clearRGBA": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "Synesthesia": {
+    "testedVersion": "1.25.3.187",
+    "build": "95",
+    "architecture": "x86_64 via Rosetta",
+    "distribution": "https://cdn.syn.live/releases/1.25.3.187/mac/Synesthesia.zip",
+    "archiveSha256": "009afcfcd9755cff9e4e4c51184f56a3c61eb70ad4e78f99610489bb71097738",
+    "signingTeam": "UQZPWRAHR6",
+    "rea": {
+      "artifact": "ev_42b1c1e5e5d86cebe98e867097fe8d63ef3585435b21df5fbab833665ca46782",
+      "summary": "ev_5dc803bad7163c5fed3f247f8d1e05023df122e2db474b9e7efce2c844c801bb"
+    },
+    "liveDemoPlaylistLength": 18,
+    "liveLibraryCount": 88,
+    "releaseScenePackages": 87
+  },
+  "QLab": {
+    "testedVersion": "5.6.5",
+    "distribution": "https://qlab.app/downloads/QLab.dmg",
+    "archiveSha256": "a3792122a4ae927a6f9280a0960293fc716548a7dd015fc59711ccbe30eca23d",
+    "signingTeam": "7672N4CCJM",
+    "reaPlist": "ev_9869f3479a3d336f26b49f0bc63bc1776bef2c55e3d3e4d15f23328349e9b2e6",
+    "runtime": "Free workspace. Video Outputs, Output Routing and Output Devices. One available direct output. Unlimited stages require Video license."
+  },
+  "VDMX6": {
+    "reviewedVersion": "1.3.13",
+    "distribution": "https://d3mz9evhpv6ssy.cloudfront.net/download/VDMX6_1.3.13.dmg",
+    "sha256": "438af48e54cd8b71c1177fcb665639154f3d21c4dad6d0a8046f7ad6990535ef",
+    "signingTeam": "KH97KZU7A7",
+    "inspection": "Signed root-volume installer and component inventory only."
+  },
+  "prismValidation": {
+    "cueAndFlame": {
+      "shuffleSequence": [
+        "01",
+        "02",
+        "03"
+      ],
+      "heldProgramClockAdvanced": true,
+      "capturedHue": 0.37,
+      "legacyOrder": "ordered",
+      "rejected": true,
+      "colors": 11235,
+      "recalledLookName": "Encore",
+      "viewportWidth": 390,
+      "heldProgramPixelsChanged": true,
+      "rehearsalShowCues": 4,
+      "cutTookFeedbackLantern": true
+    },
+    "hydraEquivalentDecay": [
+      128,
+      64,
+      32,
+      16,
+      8,
+      4
+    ],
+    "flameComparisonChangedPixelsAbove18": 8928,
+    "flameComparisonTotalPixels": 30360,
+    "routing": "4 local virtual outputs, actual popup open and close, master crop size change and a 390-pixel control viewport; no physical projector or network frame lock tested.",
+    "imageTrace": {
+      "input": "local sloping dark ridge PNG",
+      "appliedPoints": 12,
+      "portraitPreview": [
+        396,
+        704
+      ],
+      "overlayPixels": 555,
+      "ultrawideAspect": "32:9",
+      "restoredOriginalClosedGuideOnUndo": true,
+      "redoAndPointEditing": true
+    },
+    "sampleRehearsalShow": "examples/lantern-rehearsal.prism.json",
+    "rectangularMeshes": {
+      "nodeRange": [
+        2,
+        7
+      ],
+      "axisCombinationsTested": 36,
+      "localPopupGrid": [
+        5,
+        3
+      ],
+      "colorBandsChangedAndBypassed": true,
+      "legacyNinePointShowAccepted": true,
+      "sameHostWebRTCReceiverGrid": [
+        7,
+        5
+      ],
+      "receiverSampleXNormalized": 0.58,
+      "calibrationChange": "Editing row 3, column 4 moved the red/blue edge across the receiver sample. Bypass and re-enable changed the sample both ways.",
+      "testedTopology": "Two Chromium pages on one Mac; manual offer/answer with loopback candidate. Separate-machine network timing and physical projection unmeasured."
+    }
+  },
+  "projectM": {
+    "officialFrontend": "2.0.0-pre1",
+    "upstream": "https://github.com/projectM-visualizer/frontend-sdl-cpp/releases/tag/2.0.0-pre1",
+    "dmgSha256": "7561fc970af2dd6f01ef53880ac6d1559fe3c6c519fa55ede94f93ed6bfd8f39",
+    "reaPlist": "ev_359ed4e4505421e7349704bb4f50b01dfc8dee3f7d92c2b10a91af649eacd2a8",
+    "runtime": "Launched original mounted app with dummy audio. N changed the named preset. Space toggled the lock indicator.",
+    "directBundleCopy": "Copy into user Applications encountered EPERM on preset resources. Ran original read-only disk image.",
+    "homebrewStable": "3.1.12",
+    "homebrewBottleSha256": "7f0815b03bcecd38afe7c9a8750a0822d9a17646c7e92f420e0fedb096c2709c",
+    "homebrewDependency": "sdl3 3.4.18 -> 3.4.20",
+    "officialExecutableSha256": "3a74a1459b26c298944b23e7435c72eebe4fae5bf1e04a86a674f9b5020e4308",
+    "officialMilkFiles": 9795,
+    "stableMilkFiles": 4188,
+    "stableExecutableSha256": "66c1ae9ea2a361688e8d4fb5606e2c090fa14f1aa9b6dba8589989b6b6a5b883",
+    "stableRuntime": "Displayed che - terracarbon stream.milk with SDL dummy audio, a 512 x 544 native window and Apple OpenGL 4.1 Metal. One missing-texture fallback warning. Runtime evidence comes from the process log and the window observations."
+  },
+  "JWildfireSwan": {
+    "freePackageVersion": "4.14.2830",
+    "download": "https://overwhale.com/jwildfire-swan/downloads/JWildfireSwan_4_14_free_macos.pkg.zip",
+    "zipSha256": "5541ef4456c20a9fa7231a7dbd9b176e814f96734aefbd0efea1bbe37b32f545",
+    "packageSha256": "1512a1310de4a8c4c9731fba9b4bfd716e172be2b010ee6376199f071e9fb1ea",
+    "architecture": [
+      "arm64",
+      "x86_64"
+    ],
+    "signatureTeam": "56VS4RYF83",
+    "installAssessment": "Root-only non-relocatable installer; Gatekeeper rejected install assessment. Package inspected, application not launched.",
+    "godotEntryCount": 9697,
+    "guideGeometryRemaps": 49,
+    "packSha256": "ef2906d250fbeaf7b35ad38f4c191c9f2ded1ea27ec34f67be8398448aa34664",
+    "rea": [
+      "ev_132269469a578d80f400b2831bd2c77cd199f73aea0970af62f9adcaa9e9b11a",
+      "ev_c0729fdaa7980225c720b10bd81ea7c7a08fc54c82ddd06677aa0b57814842ea"
+    ]
+  },
+  "Isadora": {
+    "version": "4.5.1",
+    "distribution": "https://troikatronix.com/files/isadoramac-451f00-std.dmg",
+    "sha256": "adf88e414fb45ffd527e4b8f341f4c0ebfa07f6119fa85160339299d5f100adf",
+    "signingTeam": "Q5V96MD6S6",
+    "installer": "Apple-notarized; required system package with root pre/postinstall scripts. No runtime claim.",
+    "staticUI": [
+      "Stage Setup PPob 602",
+      "IzzyMap Editor PPob 1600",
+      "separate horizontal and vertical grid-division controls at byte offsets 83780 and 83995"
+    ],
+    "rea": [
+      "ev_6bd608b503b477d7f5cac93e1b48e28c10d28a7b320b245784b006e9d875fc2e",
+      "ev_be08f602b4fe3c660a4a4b45af301792ab0d76e61ce768eca1a8b00f61c6f944"
+    ]
+  },
+  "Resolume Arena": {
+    "version": "7.29.0 rev 33052, no footage",
+    "source": "https://resolume.com/download/file?file=Resolume_Arena_7_29_0_rev_33052_No_Footage_Installer.dmg",
+    "sha256": "f852d551523d8157620439332553e42ca67b596035b3ed0be105fa2ef17a63ec",
+    "signingTeam": "Z9Y8N6Q4L8",
+    "installer": "Apple-notarized root-volume-only installer. Inspected package; no runtime session."
+  },
+  "Magic Music Visuals": {
+    "version": "3.0",
+    "distribution": "https://magicmusicvisuals.s3.amazonaws.com/downloads/3.0/demos/MagicDemo_Setup_macOS.pkg",
+    "sha256": "0798e2c5c8591933c6f8ca97e612a8b62941d08293b530e7f5304a6c589d07f9",
+    "legacyVersion": "2.5",
+    "legacySha256": "a47ee936fcea9aab1ec4d4f67c9332955c9c54b6ac706485aceb35dec17ee914",
+    "signingTeam": "Z7W54T733E",
+    "install": "Both inspected installers require administrator access; no runtime session. 3.0 contains arm64 and x86-64 Mach-O slices.",
+    "shippedExamples": 36,
+    "ManyScenes": {
+      "scenes": 19,
+      "playlistEntries": 19
+    },
+    "rea": [
+      "ev_4655852c8dca181c435af80ada5a6dbb1b5c5745aeddd32633a8ef51dd9f3199",
+      "ev_294146738e517fdbf8bbda3efe4151a35a1f4e191d8ff64bad89845fe439598f"
+    ]
+  }
+}

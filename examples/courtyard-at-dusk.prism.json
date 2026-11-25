@@ -1,0 +1,108 @@
+{
+  "format": "prism-stage",
+  "version": 1,
+  "name": "Courtyard at Dusk",
+  "scene": "factory-v1-lantern-frontage-001",
+  "controls": {
+    "intensity": 0.65,
+    "scale": 0.5,
+    "motion": 0.4,
+    "hue": 0
+  },
+  "resolution": "full",
+  "fade": 3,
+  "assets": [],
+  "projection": {
+    "version": 1,
+    "layout": "solo",
+    "overlap": 0,
+    "selected": 0,
+    "grid": false,
+    "outputs": [
+      {
+        "mesh": null,
+        "masks": [],
+        "tone": {
+          "brightness": 1,
+          "gamma": 1,
+          "red": 1,
+          "green": 1,
+          "blue": 1
+        },
+        "pattern": "grid",
+        "crop": [
+          0,
+          0,
+          1,
+          1
+        ],
+        "corners": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "feather": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      }
+    ]
+  },
+  "cues": [
+    {
+      "scene": "factory-v1-lantern-frontage-001",
+      "seconds": 24,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      }
+    },
+    {
+      "scene": "factory-v1-fern-archives-019",
+      "seconds": 24,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      }
+    },
+    {
+      "scene": "factory-v1-terrace-atlas-055",
+      "seconds": 18,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      }
+    },
+    {
+      "scene": "factory-v1-proscenium-silks-009",
+      "seconds": 24,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      }
+    }
+  ]
+}

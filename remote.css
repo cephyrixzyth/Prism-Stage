@@ -1,0 +1,202 @@
+.lan-panel,
+.lan-receiver #pair-console {
+  box-sizing: border-box;
+  padding: 18px;
+  border: 1px solid #353a33;
+  border-radius: 12px;
+  background: #181b18;
+  color: #eaede3;
+}
+.lan-panel {
+  margin-top: 16px;
+}
+.lan-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 16px;
+}
+.lan-panel p,
+.lan-receiver p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #bbc1b6;
+  max-width: 72ch;
+}
+.lan-panel label,
+.lan-receiver label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.lan-panel button,
+.lan-receiver button {
+  padding: 7px 11px;
+  background: #232722;
+  color: #e4e8de;
+  border: 1px solid #4a5147;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.lan-panel button:disabled,
+.lan-receiver button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.lan-panel a,
+.lan-receiver a {
+  color: #edba78;
+}
+.lan-panel textarea,
+.lan-receiver textarea {
+  box-sizing: border-box;
+  background: #101310;
+  color: #c9d0c3;
+  padding: 6px 8px;
+  border: 1px solid #41483e;
+  border-radius: 5px;
+  resize: vertical;
+  width: 100%;
+  font:
+    11px/1.4 ui-monospace,
+    monospace;
+}
+.lan-heading,
+.lan-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lan-heading {
+  justify-content: space-between;
+  margin: 10px 0;
+}
+.lan-session {
+  border-top: 1px solid #3d4339;
+  margin-top: 14px;
+}
+.lan-pairing {
+  max-width: 740px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+.lan-panel [hidden],
+.lan-receiver [hidden] {
+  display: none;
+}
+.lan-panel [data-lan='notice'] {
+  font-size: 12px;
+  margin-top: 8px;
+  color: #edcc9f;
+}
+.lan-receiver {
+  margin: 0;
+  background: #000;
+  color: #e6ebe4;
+  font:
+    15px system-ui,
+    sans-serif;
+}
+.lan-receiver #screen {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
+.lan-receiver #pair-console {
+  position: relative;
+  margin: max(5vh, 16px) auto;
+  width: min(500px, calc(100% - 24px));
+  padding: 24px;
+  box-shadow: 0 6px 34px #0007;
+}
+.lan-receiver h1 {
+  margin: 12px 0;
+  font-size: 27px;
+  letter-spacing: -0.04em;
+}
+.lan-receiver label {
+  margin: 10px 0 6px;
+}
+.lan-receiver .lan-back {
+  text-decoration: none;
+  font-size: 13px;
+}
+.lan-receiver #state {
+  color: #edcc9f;
+}
+.lan-receiver.projecting {
+  overflow: hidden;
+  cursor: none;
+}
+.lan-receiver.projecting #pair-console {
+  display: none;
+}
+.lan-panel :focus-visible,
+.lan-receiver :focus-visible {
+  outline: 2px solid #edba78;
+  outline-offset: 2px;
+}
+@media (max-width: 500px) {
+  .lan-pairing {
+    grid-template-columns: 1fr;
+  }
+  .lan-pairing button {
+    justify-self: start;
+  }
+}
+
+.lan-address {
+  margin: 10px 0;
+}
+.lan-panel .lan-address summary,
+.lan-receiver .lan-address summary {
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  color: #bbc1b6;
+}
+.lan-address label {
+  margin-top: 7px;
+}
+.lan-address input {
+  background: #101310;
+  color: #e5eadf;
+  border: 1px solid #41483e;
+  border-radius: 4px;
+  padding: 6px;
+  width: 16ch;
+}
+.lan-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  border: 1px solid #40473e;
+  border-radius: 6px;
+  padding: 12px;
+  margin: 14px 0 6px;
+}
+.lan-settings legend {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 5px;
+}
+.lan-settings input,
+.lan-settings select {
+  font: inherit;
+  background: #101310;
+  color: #e5eadf;
+  border: 1px solid #41483e;
+  border-radius: 4px;
+  padding: 6px;
+}
+.lan-settings input {
+  width: 9ch;
+}
+.lan-session [data-lan='diagnostics'],
+.lan-receiver #measurements {
+  color: #bad8b2;
+}

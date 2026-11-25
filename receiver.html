@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Network receiver · Prism Stage</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="remote.css" />
+  </head>
+  <body class="lan-receiver">
+    <div id="screen">
+      <canvas aria-label="Mapped network projector"></canvas>
+    </div>
+    <video muted autoplay playsinline hidden></video>
+    <main id="pair-console">
+      <a class="lan-back" href="./">Prism Stage</a>
+      <h1>Network receiver</h1>
+      <p>
+        Run this page on the projector computer. On the stage computer, choose Projection, select this
+        output, and create an offer under Network projectors.
+      </p>
+      <label
+        >Offer from stage<textarea
+          rows="3"
+          spellcheck="false"
+          id="offer"
+          placeholder="Paste the stage’s offer"
+        ></textarea>
+      </label>
+      <details class="lan-address">
+        <summary>Local network address</summary>
+        <label
+          >This computer’s LAN IPv4 address (optional)<input
+            id="address"
+            placeholder="Automatic"
+            spellcheck="false"
+        /></label>
+        <p>Set the projector computer’s address if automatic discovery times out.</p>
+      </details>
+      <button id="accept" type="button">Create answer</button>
+      <div id="answer-box" hidden>
+        <label
+          >Answer for stage<textarea rows="2" spellcheck="false" id="answer" readonly></textarea>
+        </label>
+        <button id="copy" type="button">Copy answer</button>
+        <p>Paste this answer on the stage computer and choose Connect receiver.</p>
+      </div>
+      <p id="state" role="status">Waiting for a pairing offer.</p>
+      <p id="stream-profile"></p>
+      <p id="measurements">Waiting for decoded video.</p>
+      <div class="lan-actions">
+        <button id="project" type="button" disabled>Project fullscreen</button
+        ><button id="disconnect" type="button" hidden>Disconnect</button>
+      </div>
+      <p>
+        Move this window to the projector before entering fullscreen. Double-click the image or press
+        Escape to return to pairing.
+      </p>
+    </main>
+    <script type="module" src="receiver.js"></script>
+  </body>
+</html>

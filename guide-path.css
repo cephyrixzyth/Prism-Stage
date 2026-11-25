@@ -1,0 +1,106 @@
+.gp-editor {
+  color: inherit;
+  min-width: 0;
+  margin: 10px 0 14px;
+}
+.gp-editor .gp-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: end;
+  margin: 8px 0;
+}
+.gp-editor .gp-field {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 96px;
+  min-width: 64px;
+  gap: 4px;
+  font-size: 0.77rem;
+}
+.gp-editor .gp-field span,
+.gp-editor p {
+  color: #bbc3b2;
+  font-size: 0.74rem;
+}
+.gp-editor .gp-field input,
+.gp-editor select,
+.gp-editor button {
+  background: #222821;
+  color: inherit;
+  border: 1px solid #445043;
+  border-radius: 4px;
+  min-height: 31px;
+  font: inherit;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.gp-editor .gp-field input,
+.gp-editor select {
+  width: 100%;
+  padding: 4px 6px;
+}
+.gp-editor button {
+  cursor: pointer;
+  padding: 4px 8px;
+  font-size: 0.77rem;
+}
+.gp-editor button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.gp-editor .gp-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8rem;
+  padding: 5px 0;
+}
+.gp-editor .gp-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: #c3d3a9;
+}
+.gp-editor .gp-plane {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid #465140;
+  border-radius: 5px;
+  touch-action: none;
+  cursor: crosshair;
+  margin: 8px 0 4px;
+}
+.gp-editor .gp-status {
+  color: #f2bf76;
+  font-size: 0.77rem;
+  min-height: 1em;
+}
+.gp-editor h4 {
+  margin: 13px 0 6px;
+  font-size: 0.88rem;
+}
+.gp-editor :focus-visible {
+  outline: 2px solid #efc283;
+  outline-offset: 2px;
+}
+.gp-editor .gp-trace {
+  margin: 10px 0;
+}
+.gp-editor .gp-trace summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+.gp-editor .gp-trace[open] > div {
+  margin-top: 8px;
+}
+.gp-editor .gp-trace-preview {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 280px;
+  display: block;
+  border: 1px solid #465140;
+  border-radius: 4px;
+  margin: 7px 0;
+}

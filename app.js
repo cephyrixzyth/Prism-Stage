@@ -1,0 +1,1062 @@
+import { sceneToArtwork, validateArtworkDocument } from './artwork.js';
+import { createRecording } from './recording.js';
+import { createWorkshop } from './workshop.js';
+import { createEditor } from './editor.js';
+import { createProjection } from './projection.js';
+import { createInput } from './audio.js';
+import { makeDeck, createMixer } from './deck.js';
+import {
+  BUILTINS as PRESETS,
+  DEFAULTS,
+  FORMATS,
+  FADES,
+  MAX_SHOW,
+  MAX_FILE,
+  imported,
+  packAsset,
+  readShow,
+} from './project.js';
+import { icon, mountIcons } from './icons.js';
+import { mountShowClock } from './show-clock.js';
+import { nextNavigation, startNavigation } from './cue-navigation.js';
+import { defaultNetworkSettings } from './network-stream.js';
+
+const $ = (id) => document.getElementById(id);
+const storageKey = 'prism-stage.show.v1';
+const blankCue = (scene, seconds = 20) => ({ scene, controls: { ...DEFAULTS }, seconds });
+const state = {
+  assets: [],
+  scene: PRESETS[0].id,
+  controls: { ...DEFAULTS },
+  resolution: 'hd',
+  fade: 1.5,
+  cueOrder: 'ordered',
+  clockOrigin: '00:00:00:00',
+  network: defaultNetworkSettings(),
+  cues: [blankCue(PRESETS[0].id), blankCue('orbital-loom'), blankCue('solar-fern')],
+  blackout: false,
+  playing: true,
+};
+const preview = $('program'),
+  mixer = createMixer(preview);
+const signal = createInput($('audio-player'), () => {
+  syncInput();
+  notify('Audio input disconnected.');
+});
+const catalog = () => [...PRESETS, ...state.assets];
+let factoryScenes = new Map();
+const sceneById = (id) => factoryScenes.get(id) || catalog().find((item) => item.id === id);
+function keepUsedFactoryScenes() {
+  const used = new Set([state.scene, ...state.cues.map((c) => c.scene)]);
+  for (const key of factoryScenes.keys()) if (!used.has(key)) factoryScenes.delete(key);
+}
+let time = 0,
+  dirty = true,
+  cueIndex = -1,
+  cueElapsed = 0,
+  cueHeld = false,
+  cueNavigation = startNavigation(),
+  showRevision = 0,
+  saveTimer = 0,
+  noticeTimer = 0,
+  storageWarning = false;
+let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask;
+const showClock = mountShowClock({
+  node: $,
+  cues: () => state.cues,
+  getOrigin: () => state.clockOrigin,
+  setOrigin(value) {
+    state.clockOrigin = value;
+    changed();
+  },
+  locate(hit, fromClock) {
+    if (cueIndex !== hit.index || !fromClock)
+      takeCue(hit.index, 0, startNavigation(hit.index), fromClock);
+    mixer.active.locate(time, hit.elapsed);
+    dirty = true;
+    cueHeld = false;
+    cueElapsed = hit.elapsed;
+    updateCountdown();
+  },
+});
+const thumbCache = new Map();
+function notify(message) {
+  const el = $('notice');
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => {
+    el.hidden = true;
+  }, 5200);
+}
+function showObject() {
+  return {
+    format: 'prism-stage',
+    version: 1,
+    name: $('show-name').value.trim() || 'Studio session',
+    resolution: state.resolution,
+    fade: state.fade,
+    cueOrder: state.cueOrder,
+    clockOrigin: state.clockOrigin,
+    scene: state.scene,
+    controls: { ...state.controls },
+    cues: state.cues,
+    assets: state.assets.map(packAsset),
+    projection: projection.serialize(),
+    network: { ...state.network },
+  };
+}
+function persist() {
+  clearTimeout(saveTimer);
+  if (!projection) return;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(showObject()));
+    storageWarning = false;
+  } catch {
+    if (!storageWarning) {
+      notify('Local storage is full or unavailable. Export the show to keep these changes.');
+      storageWarning = true;
+    }
+  }
+}
+function changed() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persist, 350);
+}
+function syncName() {
+  $('show-name').style.width = Math.max(5, Math.min(30, $('show-name').value.length + 1)) + 'ch';
+}
+function outputSummary() {
+  const { open } = projection.getSummary();
+  const network = remote?.getConnectedCount() || 0;
+  const label =
+    open +
+    ' local output' +
+    (open === 1 ? '' : 's') +
+    ' open' +
+    (network ? ' · ' + network + ' network' : '');
+  const counter = $('output-count');
+  if (counter.textContent !== label) counter.textContent = label;
+  counter.parentElement.dataset.open = open + network > 0;
+}
+const mappingControls = document.createElement('div'),
+  remoteControls = document.createElement('div');
+remoteControls.id = 'remote-mapping';
+$('mapping-page').append(mappingControls, remoteControls);
+projection = createProjection({
+  container: mappingControls,
+  getFrame: () => preview,
+  isBlackout: () => state.blackout,
+  onStatus: notify,
+  onChange: () => {
+    outputSummary();
+    changed();
+  },
+});
+outputSummary();
+import('./remote.js')
+  .then(({ createRemote }) => {
+    remote = createRemote({
+      container: remoteControls,
+      settings: state.network,
+      onSettingsChange(settings) {
+        state.network = { ...settings };
+        changed();
+      },
+      getFrame: () => preview,
+      getMapping: () => projection.serialize(),
+      isBlackout: () => state.blackout,
+      onStatus: notify,
+    });
+  })
+  .catch(() => {
+    remoteControls.textContent = 'Network outputs are unavailable in this installation.';
+  });
+function download(blob, filename) {
+  const link = document.createElement('a'),
+    url = URL.createObjectURL(blob);
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+function filename() {
+  return (
+    $('show-name')
+      .value.trim()
+      .replace(/[^\p{L}\p{N} _-]/gu, '')
+      .slice(0, 72) || 'Studio session'
+  );
+}
+function create(scene, size, c) {
+  const deck = makeDeck(scene, FORMATS[size], c);
+  try {
+    deck.render(time, signal.sample(time));
+    return deck;
+  } catch (e) {
+    deck.dispose();
+    throw e;
+  }
+}
+function selectScene(scene, controls = DEFAULTS, fade = state.fade) {
+  const deck = create(scene, state.resolution, controls);
+  mixer.take(deck, state.playing ? fade : 0);
+  if (scene.factory) factoryScenes.set(scene.id, scene);
+  state.scene = scene.id;
+  keepUsedFactoryScenes();
+  state.controls = { ...controls };
+  dirty = true;
+  $('scene-family').textContent = scene.family;
+  $('scene-name').textContent = scene.name;
+  syncParameters();
+  highlight();
+  editor?.refresh();
+  workshop?.refresh();
+  changed();
+}
+function stopSequence() {
+  showClock.disarm();
+  cueIndex = -1;
+  cueElapsed = 0;
+  cueHeld = false;
+  cueNavigation = startNavigation();
+  syncSequence();
+}
+function takeCue(index, fade = state.fade, navigation = startNavigation(index), fromClock = false) {
+  if (!fromClock) showClock.disarm();
+  const cue = state.cues[index],
+    scene = sceneById(cue.scene);
+  selectScene(scene, cue.controls, fade);
+  cueNavigation = navigation;
+  cueIndex = index;
+  cueElapsed = 0;
+  syncSequence();
+}
+function stepCue(direction, fade = state.fade) {
+  const next = nextNavigation(cueNavigation, state.cues.length, state.cueOrder, direction);
+  if (next) takeCue(next.current, fade, next);
+}
+function syncSequence() {
+  $('sequence').innerHTML =
+    icon(cueIndex < 0 ? 'play' : 'stop') + (cueIndex < 0 ? 'Run sequence' : 'Stop sequence');
+  $('sequence').disabled = !state.cues.length;
+  $('cue-next').disabled = $('cue-cut').disabled = !state.cues.length;
+  $('cue-back').disabled = !cueNavigation.past.length;
+  $('cue-hold').disabled = cueIndex < 0;
+  $('cue-hold').setAttribute('aria-pressed', String(cueHeld));
+  $('cue-hold').textContent = cueHeld ? 'Resume timer' : 'Hold cue';
+  $('cue-list')
+    .querySelectorAll('.cue-row')
+    .forEach((row, i) => row.classList.toggle('active', i === cueIndex));
+  updateCountdown();
+}
+function updateCountdown() {
+  const cue = state.cues[cueIndex];
+  const status = cue
+    ? 'Cue ' +
+      (cueIndex + 1) +
+      ' of ' +
+      state.cues.length +
+      ' · ' +
+      Math.max(0, Math.ceil(cue.seconds - cueElapsed)) +
+      (showClock.following ? ' s remaining · timecode' : cueHeld ? ' s remaining · held' : ' s remaining')
+    : '';
+  if ($('cue-status').textContent !== status) $('cue-status').textContent = status;
+}
+function node(tag, cls, txt) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (txt !== undefined) el.textContent = txt;
+  return el;
+}
+function actionButton(label, ico, fn) {
+  const b = node('button', 'icon-button');
+  b.innerHTML = icon(ico);
+  b.type = 'button';
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.addEventListener('click', fn);
+  return b;
+}
+function renderCues() {
+  $('cue-badge').textContent = state.cues.length;
+  $('cue-empty').hidden = state.cues.length > 0;
+  const rows = state.cues.map((c, i) => {
+    const row = node('li', 'cue-row'),
+      name = sceneById(c.scene).name;
+    const identity = node('div', 'cue-name');
+    const label = node('input', 'cue-label');
+    label.type = 'text';
+    label.maxLength = 72;
+    label.placeholder = name;
+    label.value = c.label || '';
+    label.title = 'Name this cue look';
+    label.setAttribute('aria-label', 'Cue ' + (i + 1) + ' look name');
+    const look = node('small');
+    const describeLook = () => {
+      const percent = (v) => Math.round(v * 100) + '%';
+      const { intensity, scale, motion, hue } = c.controls;
+      look.textContent = (c.label ? name + ' · ' : '') + 'Intensity ' + percent(intensity) +
+        ' · Scale ' + percent(scale) + ' · Motion ' + percent(motion) +
+        ' · Hue ' + Math.round(hue * 360) + '°';
+    };
+    describeLook();
+    label.onchange = () => {
+      label.value = label.value.trim();
+      if (label.value) c.label = label.value;
+      else delete c.label;
+      describeLook();
+      changed();
+    };
+    identity.append(label, look);
+    const play = actionButton('Run from ' + name, 'play', () => {
+      try {
+        if (!state.playing) togglePlay();
+        takeCue(i);
+      } catch (e) {
+        notify(e.message);
+      }
+    });
+    const hold = node('label', null, 'Hold '),
+      sec = node('input');
+    sec.type = 'number';
+    sec.min = 1;
+    sec.max = 3600;
+    sec.value = c.seconds;
+    sec.setAttribute('aria-label', 'Cue ' + (i + 1) + ' duration in seconds');
+    sec.onchange = () => {
+      const n = Number(sec.value);
+      if (Number.isInteger(n) && n >= 1 && n <= 3600) {
+        c.seconds = n;
+        changed();
+      } else sec.value = c.seconds;
+    };
+    hold.append(sec, ' s');
+    const move = (direction) => {
+      stopSequence();
+      [state.cues[i], state.cues[i + direction]] = [state.cues[i + direction], state.cues[i]];
+      renderCues();
+      changed();
+    };
+    const up = actionButton('Move ' + name + ' earlier', 'up', () => move(-1)),
+      down = actionButton('Move ' + name + ' later', 'down', () => move(1));
+    const capture = actionButton('Capture current live look into cue ' + (i + 1), 'edit', () => {
+      const current = sceneById(state.scene);
+      c.scene = current.id;
+      c.controls = { ...state.controls };
+      keepUsedFactoryScenes();
+      renderCues();
+      changed();
+      notify('Captured ' + current.name + ' and its live controls into cue ' + (i + 1) + '.');
+    });
+    up.disabled = i === 0;
+    down.disabled = i === state.cues.length - 1;
+    row.append(
+      node('span', null, String(i + 1).padStart(2, '0')),
+      play,
+      identity,
+      hold,
+      capture,
+      up,
+      down,
+      actionButton('Remove ' + name, 'trash', () => {
+        stopSequence();
+        state.cues.splice(i, 1);
+        keepUsedFactoryScenes();
+        renderCues();
+        changed();
+      }),
+    );
+    return row;
+  });
+  $('cue-list').replaceChildren(...rows);
+  syncSequence();
+}
+const params = [
+  ['intensity', 'Intensity'],
+  ['scale', 'Scale'],
+  ['motion', 'Motion'],
+  ['hue', 'Hue shift'],
+];
+function initParams() {
+  for (const [key, label] of params) {
+    const box = node('div', 'parameter'),
+      title = node('label', null, label),
+      value = node('output'),
+      range = node('input');
+    range.type = 'range';
+    range.min = 0;
+    range.max = 100;
+    range.step = 1;
+    range.id = 'param-' + key;
+    title.htmlFor = range.id;
+    value.id = 'value-' + key;
+    value.setAttribute('for', range.id);
+    title.append(value);
+    range.oninput = () => {
+      state.controls[key] = Number(range.value) / 100;
+      mixer.active.controls = { ...state.controls };
+      dirty = true;
+      syncParameters();
+      changed();
+    };
+    box.append(title, range);
+    $('parameters').append(box);
+  }
+}
+function syncParameters() {
+  for (const [key] of params) {
+    const v = Math.round(100 * state.controls[key]),
+      input = $('param-' + key);
+    input.value = v;
+    input.style.setProperty('--value', v + '%');
+    $('value-' + key).textContent = key === 'hue' ? Math.round(3.6 * v) + '°' : v + '%';
+  }
+}
+function highlight() {
+  document.querySelectorAll('.scene-card').forEach((b) => {
+    const chosen = b.dataset.scene === state.scene;
+    b.classList.toggle('selected', chosen);
+    b.setAttribute('aria-pressed', String(chosen));
+  });
+}
+function sceneThumb(scene) {
+  if (!scene.kind) return 'thumbs/' + scene.id + '.webp';
+  if (!thumbCache.has(scene.id)) {
+    const deck = makeDeck(scene, [280, 145], DEFAULTS);
+    try {
+      for (let n = 0; n < 12; n++) deck.render(n / 24, signal.sample(n / 24));
+      thumbCache.set(scene.id, deck.canvas.toDataURL('image/webp', 0.78));
+    } finally {
+      deck.dispose();
+    }
+  }
+  return thumbCache.get(scene.id);
+}
+const galleryObserver = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    galleryObserver.unobserve(target);
+    requestAnimationFrame(() => {
+      if (!target.isConnected) return;
+      const scene = sceneById(target.dataset.thumbnail);
+      if (!scene) return;
+      try {
+        target.src = sceneThumb(scene);
+      } catch {
+        target.hidden = true;
+      }
+    });
+  }
+});
+function renderGallery() {
+  galleryObserver.disconnect();
+  const all = catalog(),
+    filter = $('family').value,
+    query = $('search').value.trim().toLowerCase();
+  const filtered = all.filter(
+    (p) =>
+      (!filter || p.family === filter) &&
+      (!query || (p.name + ' ' + p.family).toLowerCase().includes(query)),
+  );
+  $('scene-count').textContent = String(all.length);
+  $('empty-search').hidden = filtered.length > 0;
+  const cards = filtered.map((p) => {
+    const b = node('button', 'scene-card'),
+      art = node('div', 'art'),
+      img = node('img'),
+      chosen = node('span', 'chosen');
+    b.dataset.scene = p.id;
+    b.title = p.description;
+    b.setAttribute('aria-label', p.name + ' · ' + p.family);
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    art.style.background = 'linear-gradient(135deg,#183e39,#b18152)';
+    art.append(img);
+    if (!p.kind || thumbCache.has(p.id)) img.src = sceneThumb(p);
+    else {
+      img.dataset.thumbnail = p.id;
+      galleryObserver.observe(img);
+    }
+    chosen.innerHTML = icon('check') + 'Selected';
+    art.append(chosen);
+    const copy = node('span', 'card-copy');
+    copy.append(node('strong', null, p.name), node('small', null, p.family));
+    b.append(art, copy);
+    b.onclick = () => {
+      try {
+        selectScene(p);
+        stopSequence();
+      } catch (e) {
+        notify('Cannot play ' + p.name + '. ' + e.message);
+      }
+    };
+    return b;
+  });
+  $('gallery').replaceChildren(...cards);
+  highlight();
+}
+function refreshFamilies() {
+  const current = $('family').value;
+  $('family').replaceChildren(
+    new Option('All engines', ''),
+    ...[...new Set(catalog().map((p) => p.family))].sort().map((f) => new Option(f, f)),
+  );
+  $('family').value = [...$('family').options].some((o) => o.value === current) ? current : '';
+}
+function syncPlay() {
+  $('play').innerHTML = icon(state.playing ? 'pause' : 'play');
+  const label = state.playing ? 'Pause animation' : 'Resume animation';
+  $('play').setAttribute('aria-label', label);
+  $('play').title = label + ' (Space)';
+  const word = state.blackout ? 'Blackout' : state.playing ? 'Running' : 'Paused';
+  $('run-state').innerHTML = '<b></b> ' + word;
+  $('run-state').dataset.held = !state.playing || state.blackout;
+  $('blackout').setAttribute('aria-pressed', String(state.blackout));
+}
+function togglePlay() {
+  state.playing = !state.playing;
+  syncPlay();
+}
+function blackout() {
+  state.blackout = !state.blackout;
+  mixer.display(state.blackout);
+  projection.renderFrame();
+  remote?.renderFrame();
+  syncPlay();
+}
+function syncInput() {
+  $('audio-source').value = signal.mode;
+  $('track-tools').hidden = signal.mode !== 'track';
+}
+async function visitPresetLibrary() {
+  try {
+    if (!browserTask)
+      browserTask = import('./preset-browser.js').then(({ mountPresetBrowser }) => {
+        presetBrowser = mountPresetBrowser($('presets-page'), {
+          sample: (t) => signal.sample(t),
+          notify,
+          download,
+          take(scene) {
+            selectScene(scene);
+            stopSequence();
+          },
+          addCue(scene) {
+            if (state.cues.length >= 256) throw new Error('The cue list holds up to 256 entries.');
+            factoryScenes.set(scene.id, scene);
+            state.cues.push(blankCue(scene.id, scene.descriptor.model.duration));
+            renderCues();
+            changed();
+          },
+          async edit(scene) {
+            location.hash = 'workshop';
+            await workshop.openFactory(scene);
+          },
+        });
+      });
+    await browserTask;
+    if (location.hash === '#presets') presetBrowser.visit();
+  } catch (e) {
+    browserTask = null;
+    notify('Could not open the preset library. ' + e.message);
+  }
+}
+function navigate() {
+  const names = {
+    presets: ['Preset library', 'Audition a look, edit its layers, or send it to the stage.'],
+    workshop: [
+      'Scene workshop',
+      'Build visuals from layers, edit their engines, and animate them over time.',
+    ],
+    editor: [
+      'Preset editor',
+      'Build a flame or classic MilkDrop preset and preview it before taking it live.',
+    ],
+    stage: ['Live stage', 'Shape a scene and send it to your displays.'],
+    cues: ['Cue list', 'Sequence scenes, set hold times, and run a continuous show.'],
+    mapping: ['Projection', 'Map the program canvas to your installation.'],
+  };
+  let tab = location.hash.slice(1);
+  if (!Object.hasOwn(names, tab)) tab = 'stage';
+  for (const key of Object.keys(names)) $(key + '-page').hidden = tab !== key;
+  for (const a of document.querySelectorAll('a[data-page]')) {
+    a.classList.toggle('active', a.dataset.page === tab);
+    if (a.dataset.page === tab) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  $('page-title').textContent = $('page-crumb').textContent = names[tab][0];
+  $('page-description').textContent = names[tab][1];
+  if (projection && tab === 'mapping') projection.renderFrame();
+  if (tab === 'presets') visitPresetLibrary();
+  else presetBrowser?.leave();
+  if (tab === 'editor') editor?.visit();
+  if (tab === 'workshop') workshop?.visit();
+  else workshop?.leave();
+}
+async function restore(raw, rev) {
+  const show = await readShow(raw);
+  if (rev !== showRevision) return;
+  const preset =
+    show.factoryScenes.get(show.scene) || [...PRESETS, ...show.assets].find((p) => p.id === show.scene);
+  const deck = create(preset, show.resolution, show.controls);
+  projection.restore(show.projection);
+  factoryScenes = show.factoryScenes;
+  mixer.take(deck, 0);
+  thumbCache.clear();
+  editor?.reset();
+  workshop?.reconcile(show.assets);
+  Object.assign(state, {
+    assets: show.assets,
+    cues: show.cues,
+    scene: show.scene,
+    controls: show.controls,
+    resolution: show.resolution,
+    fade: show.fade,
+    cueOrder: show.cueOrder,
+    clockOrigin: show.clockOrigin,
+    network: show.network,
+  });
+  $('show-name').value = show.name;
+  showClock.restore();
+  remote?.restore(show.network);
+  syncName();
+  $('scene-family').textContent = preset.family;
+  $('scene-name').textContent = preset.name;
+  $('resolution').value = state.resolution;
+  workshop?.resize();
+  $('fade').value = state.fade;
+  $('cue-order').value = state.cueOrder;
+  $('search').value = '';
+  $('family').value = '';
+  dirty = true;
+  stopSequence();
+  syncParameters();
+  refreshFamilies();
+  renderGallery();
+  renderCues();
+  outputSummary();
+  navigate();
+  changed();
+}
+async function loadPreset(file, rev) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  const kind = {
+    milk: 'milk',
+    milk2: 'milk2',
+    flame: 'flame',
+    xml: 'flame',
+    fs: 'shader',
+    frag: 'shader',
+    json: 'artwork',
+    prismart: 'artwork',
+  }[ext];
+  if (!kind) throw new Error('Choose a Prism artwork, MilkDrop, flame XML, or ISF fragment file.');
+  const sizeLimit =
+    kind === 'artwork' ? MAX_SHOW * 2 : kind === 'milk2' ? MAX_FILE * 2 + 32000 : MAX_FILE;
+  if (file.size > sizeLimit) throw new Error('Preset exceeds the source size limit.');
+  if (state.assets.length >= 64) throw new Error('A show can contain up to 64 imported scenes.');
+  const raw = await file.text(),
+    asset = {
+      kind,
+      source: raw,
+      id: 'user-' + crypto.randomUUID(),
+      name: file.name.replace(/\.[^.]+$/, '').slice(0, 96) || 'Imported preset',
+    };
+  let entry;
+  const asArtwork = async (model) =>
+    imported({ ...asset, kind: 'artwork', source: JSON.stringify(model) });
+  const relink = async (doc) => {
+    if (rev !== showRevision) return;
+    const opened = await workshop.relinkDocument(doc, () => rev === showRevision);
+    if (opened && rev === showRevision) {
+      location.hash = 'workshop';
+      notify('Opened ' + doc.name + ' in the Workshop. Relink its shader images to preview or take live.');
+    }
+  };
+  if (kind === 'artwork') {
+    const doc = validateArtworkDocument(JSON.parse(raw));
+    try {
+      entry = await imported({ ...asset, name: doc.name, source: JSON.stringify(doc.model) });
+    } catch (e) {
+      if (e.code !== 'PRISM_MISSING_MILK_TEXTURES') throw e;
+      return relink(doc);
+    }
+  } else if (kind === 'milk' || kind === 'milk2') {
+    const { namedTextureRefs } = await import('./milk-textures.js');
+    const model =
+      kind === 'milk2' || namedTextureRefs(raw).length ? await sceneToArtwork(asset) : null;
+    if (model && model.layers[0].settings.decks.some((d) => namedTextureRefs(d.source).length))
+      return relink({ format: 'prism-artwork', version: 1, name: asset.name, model });
+    entry = model ? await asArtwork(model) : await imported(asset);
+  } else if (kind === 'shader' || (kind === 'flame' && /<jwf-flame[\s>]/i.test(raw)))
+    entry = await asArtwork(await sceneToArtwork(asset));
+  else entry = await imported(asset);
+  if (rev !== showRevision) return;
+  commitAsset(entry);
+  notify(
+    'Imported ' +
+      entry.name +
+      '.' +
+      (entry.descriptor.warnings?.length ? ' ' + entry.descriptor.warnings.join(' ') : ''),
+  );
+}
+function commitAsset(entry, { live = true, thumbnail } = {}) {
+  if (entry.source.length > (entry.kind === 'artwork' ? MAX_SHOW : MAX_FILE))
+    throw new Error('Scene exceeds its file size limit.');
+  const index = state.assets.findIndex((s) => s.id === entry.id);
+  if (index < 0 && state.assets.length >= 64)
+    throw new Error('A show can contain up to 64 imported scenes.');
+  const updated = [...state.assets];
+  if (index < 0) updated.push(entry);
+  else updated[index] = entry;
+  const packed = showObject();
+  packed.assets = updated.map(packAsset);
+  if (new Blob([JSON.stringify(packed)]).size > MAX_SHOW)
+    throw new Error('Adding this preset would exceed the 8 MiB show limit.');
+  if (live) selectScene(entry);
+  state.assets = updated;
+  if (thumbnail) thumbCache.set(entry.id, thumbnail);
+  else thumbCache.delete(entry.id);
+  if (live) stopSequence();
+  changed();
+  $('search').value = '';
+  $('family').value = '';
+  refreshFamilies();
+  renderGallery();
+  renderCues();
+  editor?.refresh();
+  workshop?.refresh();
+}
+function bindFile(input, fn) {
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    const rev = ++showRevision;
+    try {
+      await fn(file, rev);
+    } catch (e) {
+      notify(e.message);
+    }
+  });
+}
+function clockString(t) {
+  const n = Math.floor(t);
+  return [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
+    .map((x) => String(x).padStart(2, '0'))
+    .join(':');
+}
+const meters = $('meter').getContext('2d');
+function levelMeter(level) {
+  meters.clearRect(0, 0, 88, 16);
+  for (let i = 0; i < 18; i++) {
+    meters.fillStyle = i / 18 < level ? (i > 14 ? '#e6b579' : '#a2bc94') : '#343d34';
+    meters.fillRect(i * 5, 4, 3, 8);
+  }
+}
+function bind() {
+  $('show-name').oninput = () => {
+    syncName();
+    changed();
+  };
+  $('show-name').onblur = () => {
+    if (!$('show-name').value.trim()) $('show-name').value = 'Studio session';
+    syncName();
+    changed();
+  };
+  $('play').onclick = togglePlay;
+  $('blackout').onclick = blackout;
+  $('open-output').onclick = () => projection.openSelected();
+  $('reset-controls').onclick = () => {
+    state.controls = { ...DEFAULTS };
+    mixer.active.controls = { ...DEFAULTS };
+    dirty = true;
+    syncParameters();
+    changed();
+  };
+  $('still').onclick = () =>
+    preview.toBlob((b) => {
+      if (b) download(b, filename() + ' - ' + clockString(time).replace(/:/g, '-') + '.png');
+    }, 'image/png');
+  $('search').oninput = renderGallery;
+  $('family').onchange = renderGallery;
+  $('resolution').onchange = () => {
+    const next = $('resolution').value;
+    try {
+      const deck = create(sceneById(state.scene), next, state.controls);
+      mixer.take(deck, 0);
+      state.resolution = next;
+      workshop?.resize();
+      dirty = true;
+      changed();
+    } catch (e) {
+      $('resolution').value = state.resolution;
+      workshop?.resize();
+      notify(e.message);
+    }
+  };
+  $('add-cue').onclick = () => {
+    if (state.cues.length >= 256) return notify('The cue list holds up to 256 entries.');
+    state.cues.push({ scene: state.scene, seconds: 20, controls: { ...state.controls } });
+    renderCues();
+    changed();
+  };
+  $('sequence').onclick = () => {
+    try {
+      if (cueIndex >= 0) stopSequence();
+      else if (state.cues.length) {
+        if (!state.playing) togglePlay();
+        stepCue(1);
+      }
+    } catch (e) {
+      notify(e.message);
+    }
+  };
+  for (const [id, direction] of [['cue-next', 1], ['cue-cut', 1], ['cue-back', -1]]) {
+    $(id).onclick = () => {
+      try {
+        if (!state.playing) togglePlay();
+        stepCue(direction, id === 'cue-cut' ? 0 : state.fade);
+      } catch (e) {
+        notify(e.message);
+      }
+    };
+  }
+  $('cue-hold').onclick = () => {
+    showClock.disarm();
+    cueHeld = !cueHeld;
+    syncSequence();
+  };
+  $('cue-order').onchange = () => {
+    state.cueOrder = $('cue-order').value;
+    cueNavigation = startNavigation(cueIndex);
+    syncSequence();
+    changed();
+  };
+  $('fade').onchange = () => {
+    const value = Number($('fade').value);
+    if (FADES.includes(value)) {
+      state.fade = value;
+      changed();
+    }
+  };
+  $('import').onclick = () => $('preset-file').click();
+  bindFile($('preset-file'), loadPreset);
+  $('save').onclick = () => {
+    persist();
+    download(
+      new Blob([JSON.stringify(showObject())], { type: 'application/json' }),
+      filename() + '.prism.json',
+    );
+  };
+  $('cue-example').onchange = async () => {
+    const field = $('cue-example'), id = field.value;
+    if (!id) return;
+    field.value = '';
+    const rev = ++showRevision;
+    try {
+      const response = await fetch('examples/' + encodeURIComponent(id) + '.prism.json');
+      if (!response.ok) throw Error('The example show could not be loaded.');
+      await restore(await response.text(), rev);
+      if (rev === showRevision) notify('Opened ' + $('show-name').value + '.');
+    } catch (e) {
+      if (rev === showRevision) notify(e.message);
+    }
+  };
+  $('open').onclick = () => $('show-file').click();
+  bindFile($('show-file'), async (file, rev) => {
+    if (file.size > MAX_SHOW) throw new Error('Maximum show file size is 8 MiB.');
+    await restore(await file.text(), rev);
+    if (rev === showRevision) notify('Opened ' + $('show-name').value + '.');
+  });
+  $('audio-source').onchange = async () => {
+    const next = $('audio-source').value;
+    if (next === 'track') {
+      syncInput();
+      $('audio-file').click();
+      return;
+    }
+    try {
+      if (next === 'mic') await signal.useMic();
+      else signal.set(next);
+    } catch (e) {
+      notify('Audio input: ' + e.message);
+    }
+    syncInput();
+    dirty = true;
+  };
+  $('replace-track').onclick = () => $('audio-file').click();
+  $('audio-file').onchange = async () => {
+    const f = $('audio-file').files[0];
+    $('audio-file').value = '';
+    if (!f) return;
+    try {
+      await signal.useTrack(f);
+      notify('Playing ' + f.name + '.');
+    } catch (e) {
+      notify('Audio file: ' + e.message);
+    }
+    syncInput();
+    dirty = true;
+  };
+  window.addEventListener('keydown', (e) => {
+    if (
+      e.repeat ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      e.target.closest('input,select,textarea,button,a,[contenteditable]')
+    )
+      return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      togglePlay();
+    } else if (e.code === 'KeyB') {
+      blackout();
+    }
+  });
+  window.addEventListener('hashchange', navigate);
+  window.addEventListener('pagehide', (e) => {
+    if (!e.persisted) {
+      persist();
+      signal.dispose();
+      mixer.dispose();
+      remote?.dispose();
+      workshop?.dispose();
+      recording?.dispose();
+      presetBrowser?.dispose();
+      midi?.dispose();
+    }
+  });
+}
+let last = 0,
+  meterAge = 0,
+  frameAge = 0,
+  frameCount = 0;
+function animate(stamp) {
+  const rawDelta = last ? Math.max(0, (stamp - last) / 1000) : 0;
+  last = stamp;
+  // A hidden/throttled control window resumes the active cue instead of skipping the show.
+  const dt = state.playing ? Math.min(document.hidden ? 0.25 : 5, rawDelta) : 0;
+  time += dt;
+  meterAge += rawDelta;
+  frameAge += rawDelta;
+  frameCount++;
+  if (frameAge >= 1) {
+    outputSummary();
+    $('fps').textContent = state.playing ? Math.round(frameCount / frameAge) + ' fps' : '';
+    frameAge = 0;
+    frameCount = 0;
+  }
+  try {
+    if (cueIndex >= 0 && state.playing && !cueHeld && !showClock.following) {
+      cueElapsed += dt;
+      if (cueElapsed >= state.cues[cueIndex].seconds) stepCue(1);
+    }
+    const a = signal.sample(time);
+    if (state.playing || dirty) {
+      mixer.render(time, dt, a, state.blackout);
+      dirty = false;
+    }
+    projection.renderFrame();
+    remote?.renderFrame();
+    recording?.render();
+    if (meterAge > 0.12) {
+      showClock.tick(stamp);
+      levelMeter(a.level);
+      $('clock').textContent = clockString(time);
+      updateCountdown();
+      meterAge = 0;
+    }
+  } catch (e) {
+    state.playing = false;
+    dirty = false;
+    stopSequence();
+    syncPlay();
+    notify('Playback paused. ' + e.message);
+  }
+  requestAnimationFrame(animate);
+}
+async function start() {
+  let stored = null;
+  try {
+    stored = localStorage.getItem(storageKey);
+  } catch {}
+  editor = createEditor({ selected: () => sceneById(state.scene), take: commitAsset, download });
+  workshop = createWorkshop({
+    host: $('workshop-page'),
+    findAsset: sceneById,
+    getOutputSize: () => FORMATS[state.resolution],
+    selected: () => sceneById(state.scene),
+    saveAsset: commitAsset,
+    download,
+    sample: (t) => signal.sample(t),
+    notify,
+  });
+  import('./midi.js')
+    .then(({ mountMidi }) => {
+      const jump = (step) => {
+        if (!state.cues.length) return;
+        try {
+          if (step < 0 && !cueNavigation.past.length) {
+            const count = state.cues.length;
+            takeCue(cueIndex < 0 ? count - 1 : (cueIndex + count - 1) % count);
+          } else stepCue(step);
+        } catch (e) {
+          notify(e.message);
+        }
+      };
+      midi = mountMidi($('performance-midi'), {
+        onTimecode: (clock) => showClock.receive(clock),
+        onClockPortChange: () => showClock.portChanged(),
+        setControl(name, value) {
+          if (!Object.hasOwn(DEFAULTS, name)) return;
+          state.controls[name] = value;
+          mixer.active.controls = { ...state.controls };
+          dirty = true;
+          syncParameters();
+          changed();
+        },
+        nextCue: () => jump(1),
+        previousCue: () => jump(-1),
+        toggleBlackout: blackout,
+        togglePlay,
+        notify,
+      });
+    })
+    .catch(() => {
+      $('performance-midi').textContent = 'MIDI controls unavailable.';
+    });
+  recording = createRecording({
+    getCanvas: () => preview,
+    input: signal,
+    download,
+    name: filename,
+    notify,
+  });
+  mountIcons();
+  initParams();
+  syncPlay();
+  syncName();
+  syncInput();
+  $('fade').value = state.fade;
+  selectScene(PRESETS[0], DEFAULTS, 0);
+  // Leave the last saved copy intact until parsing and initializing it finishes.
+  clearTimeout(saveTimer);
+  refreshFamilies();
+  renderGallery();
+  renderCues();
+  navigate();
+  if (stored) {
+    try {
+      await restore(stored, ++showRevision);
+    } catch (e) {
+      notify('Saved show could not be opened. ' + e.message);
+    }
+  }
+  bind();
+  requestAnimationFrame(animate);
+}
+start().catch((e) => notify('Studio startup failed. ' + e.message));

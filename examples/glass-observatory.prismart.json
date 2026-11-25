@@ -1,0 +1,229 @@
+{
+  "format": "prism-artwork",
+  "version": 1,
+  "name": "Glass Observatory",
+  "model": {
+    "version": 1,
+    "duration": 20,
+    "loop": true,
+    "background": "#060b0b",
+    "layers": [
+      {
+        "id": "layer-mineral-core",
+        "name": "Mineral core",
+        "engine": "field",
+        "enabled": true,
+        "blend": "normal",
+        "opacity": 1,
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "settings": {
+          "objects": [],
+          "formula": "len(x,y,z) - 0.82",
+          "formulaStep": 0.65,
+          "shape": "box",
+          "power": 8,
+          "fold": 1,
+          "boxScale": 2.28,
+          "iterations": 5,
+          "trap": "plane",
+          "trapStrength": 0.82,
+          "azimuth": 50,
+          "elevation": 18,
+          "distance": 3.65,
+          "orbitSpeed": 1,
+          "roughness": 0.39,
+          "reflection": 0.21,
+          "metallic": 0.47,
+          "lightYaw": -38,
+          "lightElevation": 48,
+          "shadow": 0.65,
+          "occlusion": 0.63,
+          "exposure": 1.06,
+          "quality": "live",
+          "palette": [
+            {
+              "at": 0,
+              "color": "#344949"
+            },
+            {
+              "at": 0.32,
+              "color": "#268c8b"
+            },
+            {
+              "at": 0.71,
+              "color": "#e4a562"
+            },
+            {
+              "at": 1,
+              "color": "#ffe9bd"
+            }
+          ]
+        },
+        "tracks": [
+          {
+            "target": "engine.elevation",
+            "band": "none",
+            "amount": 0,
+            "keys": [
+              {
+                "t": 0,
+                "v": 12,
+                "curve": "smooth"
+              },
+              {
+                "t": 10,
+                "v": 32,
+                "curve": "smooth"
+              },
+              {
+                "t": 20,
+                "v": 12,
+                "curve": "smooth"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "layer-orbiting-flecks",
+        "name": "Orbiting flecks",
+        "engine": "media",
+        "enabled": true,
+        "blend": "screen",
+        "opacity": 0.65,
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0,
+        "settings": {
+          "source": "sprite",
+          "points": [
+            [
+              0.5,
+              0.03999999999999998
+            ],
+            [
+              0.5966,
+              0.33268389198884646
+            ],
+            [
+              0.8983716857408417,
+              0.27
+            ],
+            [
+              0.6932,
+              0.5
+            ],
+            [
+              0.8983716857408418,
+              0.73
+            ],
+            [
+              0.5966,
+              0.6673161080111536
+            ],
+            [
+              0.5,
+              0.96
+            ],
+            [
+              0.40340000000000004,
+              0.6673161080111536
+            ],
+            [
+              0.1016283142591583,
+              0.7300000000000002
+            ],
+            [
+              0.30679999999999996,
+              0.5
+            ],
+            [
+              0.10162831425915825,
+              0.2699999999999999
+            ],
+            [
+              0.4033999999999999,
+              0.3326838919888465
+            ]
+          ],
+          "text": "PRISM",
+          "font": "sans-serif",
+          "fill": "#f5d398",
+          "stroke": "#e5b979",
+          "strokeWidth": 0.018,
+          "fontWeight": 700,
+          "fit": "contain",
+          "zoom": 0.54,
+          "turn": 0,
+          "spin": 10,
+          "opacity": 1,
+          "mirror": false,
+          "chroma": false,
+          "keyColor": "#00ff00",
+          "keyTolerance": 0.13,
+          "keySoftness": 0.09,
+          "loop": true,
+          "speed": 1,
+          "trimIn": 0,
+          "trimOut": 0,
+          "image": null,
+          "clip": null,
+          "mediaRevision": 0
+        },
+        "tracks": [
+          {
+            "target": "guide.travel",
+            "band": "none",
+            "amount": 0,
+            "keys": [
+              {
+                "t": 0,
+                "v": 0,
+                "curve": "smooth"
+              },
+              {
+                "t": 20,
+                "v": 1,
+                "curve": "smooth"
+              }
+            ]
+          }
+        ],
+        "guide": {
+          "enabled": true,
+          "closed": true,
+          "curve": "smooth",
+          "points": [
+            {
+              "x": -0.31,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": -0.34
+            },
+            {
+              "x": 0.31,
+              "y": 0
+            },
+            {
+              "x": 0,
+              "y": 0.34
+            }
+          ],
+          "orient": true,
+          "count": 20,
+          "size": 0.055,
+          "taper": 0.23,
+          "travel": 0,
+          "tension": 0,
+          "matte": "feather"
+        }
+      }
+    ]
+  }
+}

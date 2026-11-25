@@ -1,0 +1,266 @@
+{
+  "format": "prism-stage",
+  "version": 1,
+  "name": "Kinetic Score",
+  "scene": "factory-v1-kinetic-studies-001",
+  "controls": {
+    "intensity": 0.65,
+    "scale": 0.5,
+    "motion": 0.4,
+    "hue": 0
+  },
+  "resolution": "uhd",
+  "fade": 1.5,
+  "assets": [],
+  "projection": {
+    "version": 1,
+    "layout": "wall",
+    "overlap": 0.12,
+    "selected": 0,
+    "grid": false,
+    "outputs": [
+      {
+        "mesh": null,
+        "masks": [],
+        "tone": {
+          "brightness": 1,
+          "gamma": 1,
+          "red": 1,
+          "green": 1,
+          "blue": 1
+        },
+        "pattern": "grid",
+        "crop": [
+          0,
+          0,
+          0.5319148936170213,
+          0.5319148936170213
+        ],
+        "corners": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "feather": {
+          "left": 0,
+          "right": 0.12,
+          "top": 0,
+          "bottom": 0.12
+        }
+      },
+      {
+        "mesh": null,
+        "masks": [],
+        "tone": {
+          "brightness": 1,
+          "gamma": 1,
+          "red": 1,
+          "green": 1,
+          "blue": 1
+        },
+        "pattern": "grid",
+        "crop": [
+          0.46808510638297873,
+          0,
+          0.5319148936170213,
+          0.5319148936170213
+        ],
+        "corners": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "feather": {
+          "left": 0.12,
+          "right": 0,
+          "top": 0,
+          "bottom": 0.12
+        }
+      },
+      {
+        "mesh": null,
+        "masks": [],
+        "tone": {
+          "brightness": 1,
+          "gamma": 1,
+          "red": 1,
+          "green": 1,
+          "blue": 1
+        },
+        "pattern": "grid",
+        "crop": [
+          0,
+          0.46808510638297873,
+          0.5319148936170213,
+          0.5319148936170213
+        ],
+        "corners": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "feather": {
+          "left": 0,
+          "right": 0.12,
+          "top": 0.12,
+          "bottom": 0
+        }
+      },
+      {
+        "mesh": null,
+        "masks": [],
+        "tone": {
+          "brightness": 1,
+          "gamma": 1,
+          "red": 1,
+          "green": 1,
+          "blue": 1
+        },
+        "pattern": "grid",
+        "crop": [
+          0.46808510638297873,
+          0.46808510638297873,
+          0.5319148936170213,
+          0.5319148936170213
+        ],
+        "corners": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "feather": {
+          "left": 0.12,
+          "right": 0,
+          "top": 0.12,
+          "bottom": 0
+        }
+      }
+    ]
+  },
+  "cues": [
+    {
+      "scene": "factory-v1-kinetic-studies-001",
+      "seconds": 20,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      },
+      "label": "Overture • Breakwater Choir"
+    },
+    {
+      "scene": "factory-v1-kinetic-studies-005",
+      "seconds": 22,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      },
+      "label": "Flight • Murmuration at the Weir"
+    },
+    {
+      "scene": "factory-v1-kinetic-studies-010",
+      "seconds": 18,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      },
+      "label": "Gravity • Counterweight Duet"
+    },
+    {
+      "scene": "factory-v1-kinetic-studies-013",
+      "seconds": 24,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      },
+      "label": "Phase • Hex Phase Wheel"
+    },
+    {
+      "scene": "factory-v1-kinetic-studies-018",
+      "seconds": 16,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      },
+      "label": "Weave • Satin Crossing"
+    },
+    {
+      "scene": "factory-v1-kinetic-studies-023",
+      "seconds": 28,
+      "controls": {
+        "intensity": 0.65,
+        "scale": 0.5,
+        "motion": 0.4,
+        "hue": 0
+      },
+      "label": "Coda • Chambered Nautilus"
+    }
+  ],
+  "network": {
+    "resolution": "2160p",
+    "fps": 30,
+    "bitrate": 25,
+    "delay": 250
+  }
+}

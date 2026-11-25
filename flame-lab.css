@@ -1,0 +1,191 @@
+.fl-editor {
+  color: var(--text, #e8e9df);
+  font: inherit;
+  min-width: 0;
+}
+.fl-editor .fl-tabs,
+.fl-editor .fl-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: end;
+  margin: 8px 0;
+}
+.fl-editor button,
+.fl-editor select,
+.fl-editor input {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #41483c;
+  background: #20251f;
+  border-radius: 4px;
+  min-height: 32px;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.fl-editor button {
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.fl-editor button:hover:not(:disabled) {
+  border-color: #afbf9c;
+}
+.fl-editor button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.fl-editor .fl-tabs {
+  border-bottom: 1px solid #394036;
+  padding-bottom: 8px;
+  margin-top: 0;
+}
+.fl-editor .fl-tabs [aria-pressed='true'] {
+  background: #43553f;
+  border-color: #829775;
+  color: #edf4e5;
+}
+.fl-editor .fl-field {
+  display: flex;
+  flex: 1 1 100px;
+  min-width: 65px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  font-size: 0.79rem;
+}
+.fl-editor .fl-field span {
+  font-size: 0.72rem;
+  color: #bbc1b0;
+}
+.fl-editor .fl-field input,
+.fl-editor .fl-field select {
+  width: 100%;
+  padding: 3px 6px;
+}
+.fl-editor input[type='color'] {
+  padding: 2px;
+}
+.fl-editor .fl-heading {
+  font-size: 0.86rem;
+  margin: 17px 0 7px;
+  color: #dedec9;
+}
+.fl-editor .fl-triangle {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #111815;
+  touch-action: none;
+  border: 1px solid #414638;
+  border-radius: 5px;
+  cursor: crosshair;
+}
+.fl-editor p,
+.fl-editor summary {
+  font-size: 0.76rem;
+  color: #b7bead;
+  margin: 6px 0;
+}
+.fl-editor summary {
+  cursor: pointer;
+}
+.fl-editor .fl-matrix .fl-field {
+  flex-basis: 29%;
+}
+.fl-editor .fl-history {
+  padding-top: 8px;
+  border-top: 1px solid #394036;
+  margin-top: 12px;
+}
+.fl-editor .fl-status {
+  font-size: 0.78rem;
+  color: #edc181;
+  margin: 6px 0;
+  min-height: 1.1em;
+}
+.fl-editor .fl-ramp {
+  height: 24px;
+  border: 1px solid #41483c;
+  border-radius: 4px;
+  margin: 6px 0;
+}
+.fl-editor details {
+  margin: 10px 0;
+}
+.fl-editor details .fl-field {
+  margin: 5px 0;
+}
+.fl-editor button:focus-visible,
+.fl-editor input:focus-visible,
+.fl-editor select:focus-visible {
+  outline: 2px solid #e4b66f;
+  outline-offset: 2px;
+}
+.fl-editor .fl-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.fl-editor .fl-gallery button {
+  padding: 3px;
+  display: grid;
+  gap: 3px;
+  font-size: 0.72rem;
+}
+.fl-editor .fl-gallery img,
+.fl-editor .fl-compare img {
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+}
+.fl-editor .fl-gallery button[aria-pressed='true'] {
+  border-color: #efbf77;
+}
+.fl-editor .fl-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+}
+.fl-editor .fl-compare figure {
+  margin: 0;
+  min-width: 0;
+}
+.fl-editor .fl-compare img {
+  display: block;
+}
+.fl-editor .fl-compare figcaption,
+.fl-editor .fl-batch-navigation span {
+  font-size: 0.74rem;
+  color: #bbc1b0;
+}
+.fl-editor .fl-compare figcaption {
+  padding-top: 3px;
+}
+.fl-editor .fl-batch-navigation {
+  align-items: center;
+}
+.fl-field textarea {
+  color: inherit;
+  background: #101817;
+  border: 1px solid #39514a;
+  border-radius: 4px;
+  padding: 0.5rem;
+  resize: vertical;
+  width: 100%;
+  box-sizing: border-box;
+  font:
+    0.8rem/1.45 ui-monospace,
+    monospace;
+}
+
+.fl-editor .fl-orbit-guide {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #414638;
+  border-radius: 4px;
+  touch-action: none;
+  cursor: crosshair;
+  margin-top: 8px;
+}

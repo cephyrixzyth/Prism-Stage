@@ -1,0 +1,528 @@
+{
+  "source": "https://github.com/milkdrop2077/MilkDrop3/releases/tag/MilkDrop3",
+  "installerSHA256": "e155ca7e600acbb59e91c6ca55a3bcf2c8c7358cead808429ecb8d158bd888d5",
+  "check": "tests/milk-sprite-pack.cjs",
+  "dimensions": [
+    160,
+    90
+  ],
+  "measurement": "Original pair sources, released sprite image, and any referenced local 2D shader textures. Headless Chrome with SwiftShader, 5 frames at 30 fps, fixed synthetic waveform. A lit pixel has R + G + B > 24 in the final frame. Raw asset hashes and ZIP CRC32 refer to the publisher files before browser decoding or image preparation.",
+  "originalSpritePairs": 23,
+  "visibleWithBothOriginalDecksAndOriginalImage": 23,
+  "remaining": 0,
+  "shaderTextureMembers": [
+    {
+      "name": "MilkDrop3_002",
+      "member": "Milkdrop3/textures/MilkDrop3_002.jpg",
+      "size": 158685,
+      "sha256": "5001fa5b63f13a0ed636418e1b04d6b04758c727043e36870e020b21cbac89c4",
+      "crc32": "7ddb60bd",
+      "width": 2560,
+      "height": 1600
+    },
+    {
+      "name": "MilkDrop3_002b",
+      "member": "Milkdrop3/textures/MilkDrop3_002b.jpg",
+      "size": 162607,
+      "sha256": "fe3eeeda0be82d5a3f1c9439e7d825f464129132d3df5fa9db8971292d068925",
+      "crc32": "12f63769",
+      "width": 2560,
+      "height": 1600
+    },
+    {
+      "name": "Pattern_032",
+      "member": "Milkdrop3/textures/Pattern_032.jpg",
+      "size": 270530,
+      "sha256": "207ed8668bfb011b4c6678247fafbb3327b2474db39d7e6bd3f461d17618d35d",
+      "crc32": "c7ba6240",
+      "width": 891,
+      "height": 891
+    },
+    {
+      "name": "MilkDrop3_003",
+      "member": "Milkdrop3/textures/MilkDrop3_003.jpg",
+      "size": 182038,
+      "sha256": "9d16947ae790b4e3111d921fa6dabf1134732f80ab66d00c65da821bc27ce388",
+      "crc32": "c188a96c",
+      "width": 1707,
+      "height": 1280
+    },
+    {
+      "name": "MilkDrop3_019",
+      "member": "Milkdrop3/textures/MilkDrop3_019.jpg",
+      "size": 709563,
+      "sha256": "afe830b79c1826473600332b3e45789a0eb6f190e8197d42b197bab905bd4997",
+      "crc32": "5c4747d3",
+      "width": 2560,
+      "height": 1600
+    }
+  ],
+  "results": [
+    {
+      "preset": "Milkdrop3/presets/martin - frosty caves 2 MilkDrop2077 cube rmx.milk2",
+      "presetSHA256": "05ef8022a0cf427f3543f004ab85afd7948f8587f95e775884b0faa46212c10f",
+      "presetCRC32": "00c9cb73",
+      "sprite": "sprites\\cube11b.png",
+      "spriteSHA256": "bbe63510dbcc5b4c70a4a093d0462df57d5fcf8b5cd1ec7d9a29be7933a63401",
+      "spriteCRC32": "e589d7aa",
+      "shaderTextures": [],
+      "lit": 12917,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 12713
+    },
+    {
+      "preset": "Milkdrop3/presets/Mdgeorge - 3Body Glass - MilkDrop2077 Butterfly1.milk2",
+      "presetSHA256": "6026a5328f513a55ffd3a089a2a40f17601d21c02634fa9768bf5721416a5cc4",
+      "presetCRC32": "95718cef",
+      "sprite": "sprites\\sphere1.jpg",
+      "spriteSHA256": "b306c1d88ae303d2e8edcd1799da550f2ad9fb3e9f1f5709f8f5077dd8cbc377",
+      "spriteCRC32": "bf37b587",
+      "shaderTextures": [
+        {
+          "name": "Pattern_032",
+          "usedBy": [
+            {
+              "deck": "A",
+              "passes": [
+                "warp"
+              ]
+            }
+          ],
+          "sha256": "207ed8668bfb011b4c6678247fafbb3327b2474db39d7e6bd3f461d17618d35d"
+        }
+      ],
+      "lit": 12463,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 12373
+    },
+    {
+      "preset": "Milkdrop3/presets/Mdgeorge - 3Body Glass - MilkDrop2077 Butterfly2.milk2",
+      "presetSHA256": "a41feaa0853ea07c25afaabcd2ce4c6c55e6dd300b7eae1728bcf64653dd63d0",
+      "presetCRC32": "ab1802bd",
+      "sprite": "sprites\\spirale4.png",
+      "spriteSHA256": "83139ea53c51796fe13ba88f18aee545f28202252d8ffbfefe6b845628ff11d7",
+      "spriteCRC32": "7aff266b",
+      "shaderTextures": [
+        {
+          "name": "Pattern_032",
+          "usedBy": [
+            {
+              "deck": "A",
+              "passes": [
+                "warp"
+              ]
+            }
+          ],
+          "sha256": "207ed8668bfb011b4c6678247fafbb3327b2474db39d7e6bd3f461d17618d35d"
+        }
+      ],
+      "lit": 13952,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 13939
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077 - 5 Stars.milk2",
+      "presetSHA256": "aa4f061be706e638a450e3ea3db4754a2cde2a0663695de7fbba31708b4728e8",
+      "presetCRC32": "23c59fcf",
+      "sprite": "sprites\\Mandala2b.png",
+      "spriteSHA256": "b9eb74c490cae07322bdfb3d516fe8efc7855e4416d47ccdb28ad5a515b9086c",
+      "spriteCRC32": "40771fd5",
+      "shaderTextures": [],
+      "lit": 13027,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 13027
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077 - Ivermectin.milk2",
+      "presetSHA256": "ef065c294130f8b4a16faf9a27eb682135696c6f473f438f0e0f578c943f6bbe",
+      "presetCRC32": "34bae481",
+      "sprite": "sprites\\Mandala2black.png",
+      "spriteSHA256": "13612a55f291f91b77d914249ad47bc6755a94aefcd23823dcb56c52f42683c8",
+      "spriteCRC32": "d0cfd375",
+      "shaderTextures": [],
+      "lit": 6420,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 6420
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077 - Mandala.milk2",
+      "presetSHA256": "527580c0d4efe097e2d15546bdc5f05abfc0a0269c994e286791a245cc66bf61",
+      "presetCRC32": "6c579097",
+      "sprite": "sprites\\Mandala1.png",
+      "spriteSHA256": "1bbe71f7be75c260b82885e376f39e638f9580477fe48b4b72a9492e72941648",
+      "spriteCRC32": "e064e4d4",
+      "shaderTextures": [
+        {
+          "name": "MilkDrop3_002",
+          "usedBy": [
+            {
+              "deck": "A",
+              "passes": [
+                "comp"
+              ]
+            }
+          ],
+          "sha256": "5001fa5b63f13a0ed636418e1b04d6b04758c727043e36870e020b21cbac89c4"
+        },
+        {
+          "name": "MilkDrop3_003",
+          "usedBy": [
+            {
+              "deck": "A",
+              "passes": [
+                "comp"
+              ]
+            }
+          ],
+          "sha256": "9d16947ae790b4e3111d921fa6dabf1134732f80ab66d00c65da821bc27ce388"
+        }
+      ],
+      "lit": 14385,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 14389
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077 - MilkDrop 3.27 Spirale3.milk2",
+      "presetSHA256": "54a9725e4cb7446c13542251d7a84ded7d0904f4ec692b23bc1366132b78abb5",
+      "presetCRC32": "ec7ff25a",
+      "sprite": "sprites\\spirale6.jpg",
+      "spriteSHA256": "6f62d70e43fd489a111e976bb0a64e0297b706484200ad930a3079cf3069a582",
+      "spriteCRC32": "8f4cd1fa",
+      "shaderTextures": [],
+      "lit": 11781,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 11781
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077 - NeonAngel vs Flexi - Venom Textures 2 Manda3.milk2",
+      "presetSHA256": "98a3451fbbe03cd22b1ce21a21a12c47ce700d65e629678860bca011208c9c12",
+      "presetCRC32": "101ca73f",
+      "sprite": "sprites\\Mandala1.png",
+      "spriteSHA256": "1bbe71f7be75c260b82885e376f39e638f9580477fe48b4b72a9492e72941648",
+      "spriteCRC32": "e064e4d4",
+      "shaderTextures": [
+        {
+          "name": "MilkDrop3_002",
+          "usedBy": [
+            {
+              "deck": "A",
+              "passes": [
+                "comp"
+              ]
+            },
+            {
+              "deck": "B",
+              "passes": [
+                "comp"
+              ]
+            }
+          ],
+          "sha256": "5001fa5b63f13a0ed636418e1b04d6b04758c727043e36870e020b21cbac89c4"
+        },
+        {
+          "name": "MilkDrop3_003",
+          "usedBy": [
+            {
+              "deck": "A",
+              "passes": [
+                "comp"
+              ]
+            },
+            {
+              "deck": "B",
+              "passes": [
+                "comp"
+              ]
+            }
+          ],
+          "sha256": "9d16947ae790b4e3111d921fa6dabf1134732f80ab66d00c65da821bc27ce388"
+        }
+      ],
+      "lit": 14374,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 14374
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077 - NeonAngel vs Flexi - Venom Textures 2 Manda4.milk2",
+      "presetSHA256": "33d55acbe34cb4b9cd0961cb5f8e850d094fdbf06be03952c5ea7c66a798dad6",
+      "presetCRC32": "6bfa8212",
+      "sprite": "sprites\\Mandala1.png",
+      "spriteSHA256": "1bbe71f7be75c260b82885e376f39e638f9580477fe48b4b72a9492e72941648",
+      "spriteCRC32": "e064e4d4",
+      "shaderTextures": [
+        {
+          "name": "MilkDrop3_002",
+          "usedBy": [
+            {
+              "deck": "B",
+              "passes": [
+                "comp"
+              ]
+            }
+          ],
+          "sha256": "5001fa5b63f13a0ed636418e1b04d6b04758c727043e36870e020b21cbac89c4"
+        },
+        {
+          "name": "MilkDrop3_003",
+          "usedBy": [
+            {
+              "deck": "B",
+              "passes": [
+                "comp"
+              ]
+            }
+          ],
+          "sha256": "9d16947ae790b4e3111d921fa6dabf1134732f80ab66d00c65da821bc27ce388"
+        }
+      ],
+      "lit": 14346,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 14348
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077 - NeonAngel vs Flexi - Venom Textures 5b Spirale.milk2",
+      "presetSHA256": "a03def2a93dea96e265213cedcfaa98f5b9048fb5613ecdb3b97e74737c869d0",
+      "presetCRC32": "fae728f7",
+      "sprite": "sprites\\Spirale1.png",
+      "spriteSHA256": "839080b0221557dd88803a5073b24243c20038b85a0f9545c419b8fd4d563346",
+      "spriteCRC32": "5af91270",
+      "shaderTextures": [
+        {
+          "name": "MilkDrop3_002",
+          "usedBy": [
+            {
+              "deck": "B",
+              "passes": [
+                "comp"
+              ]
+            }
+          ],
+          "sha256": "5001fa5b63f13a0ed636418e1b04d6b04758c727043e36870e020b21cbac89c4"
+        },
+        {
+          "name": "MilkDrop3_003",
+          "usedBy": [
+            {
+              "deck": "B",
+              "passes": [
+                "comp"
+              ]
+            }
+          ],
+          "sha256": "9d16947ae790b4e3111d921fa6dabf1134732f80ab66d00c65da821bc27ce388"
+        }
+      ],
+      "lit": 14257,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 14257
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077 - RGB star and Spirale.milk2",
+      "presetSHA256": "246e40a087ff10ec52417ddbcd05f771e2fc433938cd616232d6562334ea80fc",
+      "presetCRC32": "fa155174",
+      "sprite": "sprites\\burst2.png",
+      "spriteSHA256": "66f257b39775c47fc0edad9818bec296b3c5ef748437285b4627a829a69a8347",
+      "spriteCRC32": "71072818",
+      "shaderTextures": [
+        {
+          "name": "MilkDrop3_019",
+          "usedBy": [
+            {
+              "deck": "A",
+              "passes": [
+                "comp"
+              ]
+            }
+          ],
+          "sha256": "afe830b79c1826473600332b3e45789a0eb6f190e8197d42b197bab905bd4997"
+        },
+        {
+          "name": "MilkDrop3_002b",
+          "usedBy": [
+            {
+              "deck": "A",
+              "passes": [
+                "comp"
+              ]
+            }
+          ],
+          "sha256": "fe3eeeda0be82d5a3f1c9439e7d825f464129132d3df5fa9db8971292d068925"
+        }
+      ],
+      "lit": 12999,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 12960
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077 vs martin - liquid gold+.milk2",
+      "presetSHA256": "07c2244bea66bac6161585713446e810fd2b84b9260a24b6267b28f50cf1e4f9",
+      "presetCRC32": "d1ffbe4c",
+      "sprite": "sprites\\x1.png",
+      "spriteSHA256": "bdded991901e677acbd25e6ebfda931a423ec8ff80b563cfe1ef68de1317024e",
+      "spriteCRC32": "eef1c959",
+      "shaderTextures": [],
+      "lit": 13548,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 13548
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077 vs martin - on air 004 ball.milk2",
+      "presetSHA256": "27ee738973ef72c4bb119a9ac7d401eed538740950b2a28d01ea4ee4657d97b4",
+      "presetCRC32": "458798d7",
+      "sprite": "sprites\\pea.png",
+      "spriteSHA256": "cba5f1b77fd5f509638eea12f012802bc6bf5bae3c9c9626c3abb94e1ad617d7",
+      "spriteCRC32": "1ea7fa23",
+      "shaderTextures": [],
+      "lit": 14400,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 14400
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077.022 Simple Wave 6c + sprite.milk2",
+      "presetSHA256": "06c0f42052b70a3bedbafe311fcd916c0f9bb0328592e77599c639b68c1c08b7",
+      "presetCRC32": "c8831ee5",
+      "sprite": "sprites\\x1.png",
+      "spriteSHA256": "bdded991901e677acbd25e6ebfda931a423ec8ff80b563cfe1ef68de1317024e",
+      "spriteCRC32": "eef1c959",
+      "shaderTextures": [],
+      "lit": 8228,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 9180
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077.022 Simple Wave 6e Mandala2.milk2",
+      "presetSHA256": "a62bb2750a1c12c7d1c721326aee6817fbe77da1919c7b7549c94d2fb93bde5a",
+      "presetCRC32": "9b897c03",
+      "sprite": "sprites\\Mandala1.png",
+      "spriteSHA256": "1bbe71f7be75c260b82885e376f39e638f9580477fe48b4b72a9492e72941648",
+      "spriteCRC32": "e064e4d4",
+      "shaderTextures": [],
+      "lit": 11290,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 11454
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077.040 Sand Rose 1e.milk2",
+      "presetSHA256": "cc8eae1c5fcf4565ccd3ee7070ce95b342b39a9e74011c292afeb01e1c40c8cd",
+      "presetCRC32": "833d284a",
+      "sprite": "sprites\\rose1.png",
+      "spriteSHA256": "fbaf4c19215d1dd2e94c202ba77e2ed049bd4a38fefd1203349853694ee89602",
+      "spriteCRC32": "7873e3cf",
+      "shaderTextures": [],
+      "lit": 7268,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 7251
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077.042 Wall of peas10.milk2",
+      "presetSHA256": "910749892ca3ea6ea8676a982e8e261452df0cba881fa313872d245738f5be3a",
+      "presetCRC32": "99cc7704",
+      "sprite": "sprites\\Mandala1.png",
+      "spriteSHA256": "1bbe71f7be75c260b82885e376f39e638f9580477fe48b4b72a9492e72941648",
+      "spriteCRC32": "e064e4d4",
+      "shaderTextures": [],
+      "lit": 14391,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 14391
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077.R070 Cubes.milk2",
+      "presetSHA256": "0e5916cf32336be65d32c342b27bd6e8b7d9466077b41a122aaf0819557ea356",
+      "presetCRC32": "3524d61a",
+      "sprite": "sprites\\cube8.png",
+      "spriteSHA256": "2d3b94bad98124f0eeccf2fdf05d19c875ff5b58bee4549e2af97782dd517e81",
+      "spriteCRC32": "c7894b7e",
+      "shaderTextures": [],
+      "lit": 4868,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 4868
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077.R115 cope - the drain to heaven 2 Mandala.milk2",
+      "presetSHA256": "ff0c72ad2fe2639d46f181e2d052f40dd4ef1f157cd7b0f5aadd79413c8c9b59",
+      "presetCRC32": "66a2f7b5",
+      "sprite": "sprites\\Mandala0.png",
+      "spriteSHA256": "9a0341c16e83c5661b284f09e055125e01f1ca78e53704baeee797bb0922961d",
+      "spriteCRC32": "67bcd4af",
+      "shaderTextures": [],
+      "lit": 8320,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 8320
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077.R148s.milk2",
+      "presetSHA256": "2127ad19f7a4827739e2892173f5087a759155f80562c169b960c8f00c3315e6",
+      "presetCRC32": "4fad77ac",
+      "sprite": "sprites\\triangle5.png",
+      "spriteSHA256": "2cae45a8f6b11abac722a7ff8a4e4587ed333a45cf5129691f4610a5412e11a1",
+      "spriteCRC32": "d6a69a3d",
+      "shaderTextures": [],
+      "lit": 12582,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 7172
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077.R192 Cubes.milk2",
+      "presetSHA256": "f407f1d491906469a6fb98348a6e2bfe61eb14103e51f2577e7fbcc1df4cdb29",
+      "presetCRC32": "bf1bc144",
+      "sprite": "sprites\\cube8.png",
+      "spriteSHA256": "2d3b94bad98124f0eeccf2fdf05d19c875ff5b58bee4549e2af97782dd517e81",
+      "spriteCRC32": "c7894b7e",
+      "shaderTextures": [],
+      "lit": 5911,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 5569
+    },
+    {
+      "preset": "Milkdrop3/presets/MilkDrop2077.R292b face.milk2",
+      "presetSHA256": "bf98c5180f834b49f6116122e8d197aa8fb16868c79d1957a0c2805a4f756cf3",
+      "presetCRC32": "4c701971",
+      "sprite": "sprites\\face5.jfif",
+      "spriteSHA256": "f30dbc66692daa4d8ca5e91e5eb69ba486f6eaffb45f82f286d9fe8c33a2cffa",
+      "spriteCRC32": "9bb55278",
+      "shaderTextures": [],
+      "lit": 6980,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 6980
+    },
+    {
+      "preset": "Milkdrop3/presets/Royal - Mashup (190) MilkDrop2077 remix3 + sprite.milk2",
+      "presetSHA256": "a24d5c6b906c80fe3481a1001283fc47a6944ba323d7aa58c6b364b8f37f91d6",
+      "presetCRC32": "a4c26f97",
+      "sprite": "sprites\\pea.png",
+      "spriteSHA256": "cba5f1b77fd5f509638eea12f012802bc6bf5bae3c9c9626c3abb94e1ad617d7",
+      "spriteCRC32": "1ea7fa23",
+      "shaderTextures": [],
+      "lit": 14400,
+      "total": 14400,
+      "spriteDiagnostics": [],
+      "repeatLit": 14400
+    }
+  ],
+  "independentBrowserRuns": 2,
+  "secondRunField": "repeatLit is the lit pixel count on frame five in a second independent browser process. Presets can use random state.",
+  "browser": "Google Chrome 157.0.8103.79",
+  "backend": "ANGLE SwiftShader, arm64"
+}

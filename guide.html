@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111412" />
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="studio.css" />
+    <title>Operator guide · Prism Stage</title>
+    <style>
+      .guide {
+        font-size: 15px;
+        line-height: 1.62;
+      }
+      .guide .guide-head {
+        border-bottom: 1px solid var(--line);
+      }
+      .guide .guide-head > div {
+        margin: auto;
+        max-width: 1100px;
+        padding: 16px 25px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .guide .guide-brand {
+        display: inline-flex;
+        gap: 9px;
+        align-items: center;
+        font: 26px/1 var(--serif);
+        text-decoration: none;
+      }
+      .guide .guide-head a:last-child {
+        color: #c9d7c4;
+      }
+      .guide main {
+        margin: auto;
+        max-width: 1100px;
+        padding: 40px 25px 70px;
+      }
+      .guide .intro {
+        max-width: 780px;
+        margin-bottom: 32px;
+      }
+      .guide h1,
+      .guide h2 {
+        font-family: var(--serif);
+        font-weight: 400;
+        line-height: 1.07;
+        letter-spacing: -0.035em;
+      }
+      .guide h1 {
+        margin: 0;
+        font-size: clamp(44px, 7.5vw, 82px);
+      }
+      .guide h2 {
+        font-size: clamp(31px, 4vw, 44px);
+        margin: 0 0 15px;
+      }
+      .guide .intro p {
+        margin: 12px 0 0;
+        color: var(--muted);
+        font-size: 17px;
+      }
+      .guide .reading {
+        display: grid;
+        grid-template-columns: 175px minmax(0, 690px);
+        justify-content: space-between;
+        gap: clamp(16px, 5vw, 75px);
+      }
+      .guide nav {
+        align-self: start;
+        position: sticky;
+        top: 22px;
+        display: grid;
+        border-block: 1px solid var(--line);
+        padding: 13px 0;
+        gap: 3px;
+      }
+      .guide nav a {
+        color: #beccba;
+        text-decoration: none;
+        display: block;
+        padding: 5px 0;
+      }
+      .guide nav a:hover,
+      .guide .guide-brand:hover {
+        color: var(--accent);
+      }
+      .guide section {
+        padding: 27px 0 33px;
+        border-top: 1px solid var(--line);
+        scroll-margin-top: 15px;
+      }
+      .guide article > section:first-child {
+        padding-top: 19px;
+      }
+      .guide h3 {
+        margin: 20px 0 4px;
+        font-size: 16px;
+        font-weight: 650;
+      }
+      .guide p,
+      .guide ol,
+      .guide dl {
+        margin: 9px 0 0;
+      }
+      .guide ol {
+        padding-left: 24px;
+      }
+      .guide li {
+        padding-left: 4px;
+        margin: 7px 0;
+      }
+      .guide li::marker {
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+      }
+      .guide strong,
+      .guide dt {
+        font-weight: 650;
+        color: #e0e9db;
+      }
+      .guide dl {
+        display: grid;
+        grid-template-columns: minmax(96px, 136px) 1fr;
+        gap: 8px 18px;
+      }
+      .guide dd {
+        margin: 0;
+      }
+      .guide code,
+      .guide kbd {
+        font:
+          0.85em ui-monospace,
+          monospace;
+        color: #eacfaa;
+      }
+      .guide kbd {
+        display: inline-block;
+        padding: 1px 6px;
+        background: #242a23;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      .guide article a {
+        color: var(--accent);
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+      }
+      .guide figure {
+        margin: 18px 0;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 16px;
+      }
+      .guide .slices {
+        display: grid;
+        grid-template-columns: minmax(40px, 1fr) 14% minmax(40px, 1fr);
+        gap: 0;
+        border: 1px solid #839c89;
+        border-radius: 4px;
+        overflow: hidden;
+        text-align: center;
+      }
+      .guide .slices span {
+        display: grid;
+        place-items: center;
+        min-height: 48px;
+        color: #e9efe4;
+        background: #294039;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .guide .slices span:last-child {
+        background: #514132;
+      }
+      .guide .slices .seam {
+        background: repeating-linear-gradient(115deg, #6c6542 0 4px, #514e35 4px 8px);
+        border-inline: 1px dashed #e9cd87;
+      }
+      .guide figcaption {
+        color: var(--muted);
+        font-size: 13px;
+        margin-top: 9px;
+      }
+      .guide .resources {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 19px;
+        margin-top: 12px;
+      }
+      @media (max-width: 760px) {
+        .guide main {
+          padding: 25px 17px 50px;
+        }
+        .guide .guide-head > div {
+          padding: 12px 17px;
+        }
+        .guide .reading {
+          display: block;
+        }
+        .guide nav {
+          position: static;
+          display: flex;
+          flex-wrap: wrap;
+          gap: 3px 16px;
+          border-bottom: 0;
+        }
+        .guide .intro {
+          margin-bottom: 19px;
+        }
+        .guide dl {
+          display: block;
+        }
+        .guide dd {
+          margin-bottom: 9px;
+        }
+      }
+      @media print {
+        .guide {
+          background: white;
+          color: black;
+        }
+        .guide .guide-head,
+        .guide nav {
+          display: none;
+        }
+        .guide main {
+          padding: 0;
+        }
+        .guide .reading {
+          display: block;
+        }
+        .guide figure,
+        .guide dl {
+          break-inside: avoid;
+        }
+        .guide h2,
+        .guide h3 {
+          break-after: avoid;
+        }
+        .guide strong,
+        .guide dt,
+        .guide article a,
+        .guide figcaption,
+        .guide .intro p {
+          color: #222;
+        }
+      }
+    </style>
+  </head>
+  <body class="guide">
+    <header class="guide-head">
+      <div>
+        <a class="guide-brand" href="index.html"
+          ><img src="mark.svg" alt="" width="32" height="32" />Prism Stage</a
+        ><a href="index.html">Open studio ↗</a>
+      </div>
+    </header>
+    <main>
+      <div class="intro">
+        <h1>Operator guide</h1>
+        <p>
+          Set up the master image, align it to your surfaces, and run a show with local or network
+          projectors.
+        </p>
+      </div>
+      <div class="reading">
+        <nav aria-label="Guide contents">
+          <a href="index.html#presets">Preset library ↗</a><a href="manual.html">Artist manual ↗</a><a href="#studio">Scene workshop</a
+          ><a href="#stage">Live stage</a><a href="#single">One projector</a
+          ><a href="#wall">Overlapping wall</a><a href="#calibration">Surface calibration</a
+          ><a href="#network">Network projectors</a> <a href="#cues">Audio and cues</a
+          ><a href="#files">Presets and show files</a>
+        </nav>
+        <article>
+          <section id="studio">
+            <h2>Scene workshop</h2>
+            <p>
+              Choose <strong>Open example</strong> in the workshop and start with
+              <strong>Gilded Current</strong>. Select the Copper silk layer and drag an affine triangle.
+              Then select Echo contours and adjust its emitter or palette. Open Animation to change how
+              the ring spacing develops over time.
+            </p>
+            <p>
+              <strong>Save to library</strong> leaves the current show running.
+              <strong>Take live</strong> brings the composition onto the stage.
+              <strong>Snapshot preview</strong> captures the live draft. Use the offline queue for
+              fixed-time PNG sequences and Program recording to capture the actual performance with its
+              selected audio.
+            </p>
+            <div class="resources">
+              <a href="index.html#workshop">Open workshop ↗</a
+              ><a href="manual.html">Read artist manual ↗</a
+              ><a href="examples/twin-arch.prism.json" download
+                >Download the Twin Arch two-projector show</a
+              >
+            </div>
+          </section>
+          <section id="stage">
+            <h2>Live stage</h2>
+            <p>
+              Select a scene in the <strong>Scene library</strong>. The program monitor shows the master
+              image feeding every output. Try Tidal Knot to see how scale, motion, color, and intensity
+              change the light filaments. Select Mineral Bloom to explore a 3D Mandelbulb rendered with
+              a distance estimate. Search the library by name or narrow it by engine.
+            </p>
+            <dl>
+              <dt>Master resolution</dt>
+              <dd>
+                Use the selector below the monitor. Start with 720p while designing. For a single HD
+                projector, select 1080p. Dual HD uses a 3840 × 1080 master for two side-by-side HD
+                displays. Portrait HD uses 1080 × 1920 for a vertical surface.
+              </dd>
+              <dt>Transport</dt>
+              <dd>
+                Click the play or pause control, or press <kbd>Space</kbd> in the studio. Click the
+                camera to save the current program image as a PNG.
+              </dd>
+              <dt>Blackout</dt>
+              <dd>
+                Press <kbd>B</kbd> in the studio or click <strong>Blackout</strong> to send black to
+                every open output, including the calibration grid. Toggle it again to reveal the image.
+                Shortcuts work when focus is on the studio background. Click the background after
+                editing a field.
+              </dd>
+            </dl>
+          </section>
+          <section id="single">
+            <h2>One projector</h2>
+            <ol>
+              <li>
+                Connect the projector and set your operating system to <strong>extend</strong> the
+                desktop. Keep the studio on the operator monitor.
+              </li>
+              <li>
+                Open <strong>Projection</strong>, select <strong>Single projector</strong>, and click
+                <strong>Apply layout</strong>. Select <strong>Output 01</strong> and click
+                <strong>Open output</strong>. If the browser blocks the window, allow pop-ups for the
+                local studio and retry.
+              </li>
+              <li>
+                Move the new window onto the projector display. Double-click its image, click
+                <strong>Fullscreen</strong>, or press <kbd>F</kbd> in that window. Press
+                <kbd>Esc</kbd> to leave fullscreen.
+              </li>
+              <li>
+                Enable <strong>Calibration grid</strong>. Adjust the projector’s aim, focus, and zoom
+                first. In the studio, drag the four handles until the outer border fits the surface and
+                the grid looks straight. Select a handle and use the arrow keys for 1% adjustments. Hold
+                <kbd>Shift</kbd> for 0.1% adjustments.
+              </li>
+              <li>
+                Leave the source region at full width and height to use the whole master. Leave all edge
+                blends at zero for a single surface. Disable <strong>Calibration grid</strong> to return
+                to the scene.
+              </li>
+            </ol>
+          </section>
+          <section id="wall">
+            <h2>Build an overlapping wall</h2>
+            <p>
+              Choose a master resolution close to the shape and pixel dimensions of the whole
+              installation. Dual HD is a starting point for a 2 × 1 HD panorama. A 2160p master supplies
+              four HD quadrants for a 2 × 2 layout before overlap.
+            </p>
+            <figure>
+              <div
+                class="slices"
+                role="img"
+                aria-label="Left projector and right projector share a central strip of source pixels."
+              >
+                <span>Left projector</span><span class="seam"></span><span>Right projector</span>
+              </div>
+              <figcaption>
+                The striped part of the master appears on both projectors. The two projected copies must
+                land on the same physical strip.
+              </figcaption>
+            </figure>
+            <ol>
+              <li>
+                Arrange the displays as an extended desktop and aim adjacent projectors so they overlap.
+                For a two-projector row, select <strong>Panorama · 2 × 1</strong>. Set
+                <strong>Tile overlap %</strong> to the shared strip as a percentage of one projected
+                tile. For example, a 20 cm overlap on a 200 cm image is 10%. Click
+                <strong>Apply layout</strong> to generate crops and matching edge blends. Applying a
+                layout replaces previous crop and blend edits.
+              </li>
+              <li>
+                Select each numbered projector in turn. Open its output, move it onto its intended
+                display, and enter fullscreen. Layouts number tiles from left to right across each row,
+                starting at the top.
+              </li>
+              <li>
+                Turn on <strong>Calibration grid</strong>. In each overlap, look for the same letter and
+                number on both images. Adjust <strong>Source region</strong> when the two projectors
+                show different grid cells. Left, top, width, and height are percentages of the entire
+                master.
+              </li>
+              <li>
+                Align the matching grid intersections and diagonal lines with
+                <strong>Corner alignment</strong>. Refine one corner at a time. The numeric X and Y
+                fields provide repeatable positions. Use <strong>Reset corners</strong> to restore the
+                selected projector to a rectangle.
+              </li>
+              <li>
+                Use <strong>Edge blend</strong> on the touching sides. For a horizontal pair, adjust the
+                left projector’s right edge and the right projector’s left edge. Leave the outside edges
+                at zero. Inspect the joined grid for doubled lines, then switch the grid off and play a
+                scene across the seam to check for a bright or dark stripe.
+              </li>
+            </ol>
+            <h3>Installation capacity</h3>
+            <p>
+              The studio can map up to 16 output windows on one extended desktop. Available display
+              heads, browser performance, master resolution, and scene complexity determine the usable
+              count. Keep the controller visible and the computer awake during playback. Test the
+              complete cue list at the intended resolution on the installation computer. Matching
+              projector brightness, color, optics, and black levels requires on-site adjustment. A
+              hardware frame-lock system is needed for frame-accurate synchronization between machines.
+            </p>
+          </section>
+          <section id="calibration">
+            <h2>Calibrate an irregular surface</h2>
+            <p>
+              Align each output's four corners, then enable its mesh. Start with three nodes on each
+              axis and add columns along a wide curve, or rows along a tall surface. Each axis supports
+              two to seven nodes. Use inclusion masks for the illuminated region and exclusion masks for
+              doorways or obstructions. Match overlapping images with the white field, gray ramp and
+              color bars before setting edge feather, brightness, gamma and channel gains.
+            </p>
+            <div class="resources">
+              <a href="manual.html#projection-calibration">Open the surface calibration chapter ↗</a>
+            </div>
+          </section>
+          <section id="network">
+            <h2>Network projectors</h2>
+            <p>
+              A receiver computer can drive a projector beyond the operator’s display cables. Start
+              Prism Stage locally on both computers and connect them to the same reachable network. Use
+              a browser with WebRTC support on localhost or HTTPS.
+            </p>
+            <ol>
+              <li>
+                On the studio computer, select the intended output under <strong>Projection</strong>.
+                Expand <strong>Network projectors</strong>, choose
+                <strong>Pair selected output</strong>, and copy its offer.
+              </li>
+              <li>
+                On the projector computer, open the receiver page from its own local installation. Paste
+                the offer into <strong>Offer from stage</strong>, choose <strong>Create answer</strong>,
+                and copy the answer back to the operator.
+              </li>
+              <li>
+                On the studio, paste the answer into <strong>Answer from receiver</strong> and click
+                <strong>Connect receiver</strong>. On the receiver, move the window to the intended
+                display and click <strong>Project fullscreen</strong>. Double-click the image or press
+                <kbd>Esc</kbd> to return to pairing.
+              </li>
+              <li>
+                If discovery times out, open <strong>Local network address</strong> on each computer.
+                Enter that computer’s own private IPv4 address for the projector network, then create a
+                fresh offer and answer.
+              </li>
+            </ol>
+            <p>
+              Under <strong>Stream settings</strong>, choose a profile or set the maximum picture,
+              24, 30 or 60 fps, and a bitrate cap. Zero Mbps leaves bitrate selection to WebRTC.
+              The default is 1920 × 1080 at 30 fps. UHD allows up to 3840 × 2160. A 3840 × 1080
+              master fits the default profile at 1920 × 540 and the UHD profile at its original
+              dimensions. Smaller masters keep their size. Each receiver applies its crop, surface
+              calibration, masks and blend after decoding. Check its measured picture size and
+              decoded fps after pairing. Source cadence, encoder load, link quality and decoder
+              capacity can reduce either measurement.
+            </p>
+            <p>
+              Show files remember the next-pair settings. Connected outputs keep their own stream
+              settings until you choose <strong>Apply settings to this output</strong>. A change
+              of picture size can require a fresh pairing if the browser declines it.
+            </p>
+            <p>
+              For adjacent screens, choose the same <strong>Clocked</strong> delay and frame rate on
+              each receiver’s stream at the stage. The receiver estimates the stage clock from
+              round trips and holds decoded images for their scheduled frame slots. Start at 250 ms.
+              <strong>Capture-timed playout</strong> uses the browser’s remote capture-time estimate.
+              <strong>Arrival-timed playout</strong> uses local receipt time and includes differences
+              in network transit. Browsers without frame callbacks or frame snapshots use immediate
+              video. At high resolutions the receiver limits buffered frames to bound memory use.
+              Compare decoded fps with presented fps to see how many distinct buffered images reach
+              the screen. The receiver also reports clock round-trip time and how late its last image
+              reached its slot.
+            </p>
+            <p>
+              <strong>Show timing mark on receivers</strong> schedules a one-second border and cross on every
+              receiver with a measured stage clock. Compare the borders on the physical displays.
+              The receiver draws the mark through its configured warp, color, feather and masks.
+              The mark checks presentation timing independently of the video path. Browser repaint,
+              network asymmetry, projector processing and display refresh still affect installation
+              timing. Frame-locked scanout requires compatible hardware genlock. Stage blackout and
+              connection loss take priority over buffered images and the timing mark. A missing
+              heartbeat blanks the receiver after about 3.5 seconds.
+            </p>
+            <div class="resources"><a href="receiver.html">Open the receiver on this computer</a></div>
+          </section>
+          <section id="cues">
+            <h2>Audio and cues</h2>
+            <dl>
+              <dt>Internal pulse</dt>
+              <dd>
+                Supplies a silent rhythm to animate audio-reactive scenes. It works with no microphone
+                or track.
+              </dd>
+              <dt>Microphone / line in</dt>
+              <dd>
+                Choose the input device in the browser or system sound settings and grant microphone
+                access on localhost. The input meter shows activity. The studio analyzes this signal
+                locally.
+              </dd>
+              <dt>Local audio file</dt>
+              <dd>
+                Choose a track from disk. It plays through the computer’s audio output, loops, and
+                drives the visual response. Use the player to seek or pause.
+              </dd>
+              <dt>Silent</dt>
+              <dd>
+                Removes audio modulation. The scene continues to animate at its current motion setting.
+              </dd>
+            </dl>
+            <h3>Sequence a set</h3>
+            <p>
+              Set a scene and its controls on <strong>Live stage</strong>. In <strong>Cue list</strong>,
+              click <strong>Add current scene</strong> to capture that look. The same scene can appear
+              more than once with different settings. Set each cue’s hold to 1 to 3,600 seconds, order
+              the cues, and choose a <strong>Crossfade</strong> or <strong>Cut</strong>. Click
+              <strong>Run sequence</strong> to play through the list and loop back to the first cue.
+            </p>
+          </section>
+          <section id="files">
+            <h2>Presets and show files</h2>
+            <p>
+              Choose <strong>Import preset</strong> in the scene library to load a file from disk, including an exported <code>.prismart.json</code> artwork. For a
+              first test, download either example below, then select it in the importer.
+            </p>
+            <dl>
+              <dt>Classic MilkDrop</dt>
+              <dd>
+                Import a classic <code>.milk</code> preset containing a <code>[preset00]</code> section.
+                Butterchurn runs the converted preset with WebGL 2. Use one classic preset up to 1 MiB.
+                Import a supported <code>.milk2</code> pair into the workshop mixer or through Import
+                preset to edit both decks. EEL runtime loops and external texture packs fall outside the
+                supported playback dialect.
+              </dd>
+              <dt>Fractal flame</dt>
+              <dd>
+                Import planar <code>.flame</code> or layered <code>jwf-flame</code> XML. The flame
+                workbench edits affine matrices, named variations, chaos weights, layer palettes and
+                final transforms. The detailed chapter lists supported variation names and describes XML
+                export and morph behavior. <a href="manual.html#flame-lab">Flame editor chapter</a>
+              </dd>
+            </dl>
+            <div class="resources">
+              <a href="examples/chromatic-relay.milk" download>Download Chromatic Relay (.milk)</a
+              ><a href="examples/ember-arc.flame" download>Download Ember Arc (.flame)</a>
+            </div>
+            <p>
+              Import an ISF fragment as <code>.fs</code> or <code>.frag</code>.
+              <strong>Edit live scene</strong> in the workshop opens an imported source as a native
+              editable layer. <strong>Open artwork</strong> and <strong>Export artwork</strong> exchange
+              complete workshop compositions.
+            </p>
+            <h3>Edit a preset</h3>
+            <p>
+              Open <strong>Preset editor</strong>, choose classic MilkDrop or 2D flame XML, and select
+              <strong>Load example</strong>. To edit an imported preset, select it on the Live stage and
+              use <strong>Load selected preset</strong>. Edit the source and choose
+              <strong>Render preview</strong> to check it while the current scene plays.
+              <strong>Take live</strong> sends the edited look to the program.
+              <strong>Download preset</strong> saves the source in the chosen format.
+            </p>
+            <h3>Save a venue setup</h3>
+            <p>
+              Give the show a name in the top bar. The local workspace keeps settings in this browser.
+              Use <strong>Export show</strong> for a portable copy of scenes, cues, and projector
+              calibration. Use <strong>Open show</strong> to restore it. Show files contain imported
+              preset data. Select the audio file or reconnect the microphone separately. Reopen each
+              projector window on the intended display.
+            </p>
+            <div class="resources">
+              <a href="RESEARCH.md">Visualizer research and compatibility notes</a>
+            </div>
+          </section>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>

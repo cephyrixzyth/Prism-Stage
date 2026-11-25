@@ -1,0 +1,38 @@
+# Building rings and 3D fields
+
+## Zone rings
+
+Choose **Zone rings** in the workshop and start from Copper coil, Vertex cloud or Paper iris. Each depth slot displays an earlier state of the emitter. A change in the emitter’s shape, position or rotation travels through the rings. The seed and scene time determine each state, so seeking back to a moment reproduces its geometry.
+
+- Set the ten **vertex weights** to control shape selection. For example, giving three vertices a weight of 20 and six vertices a weight of 80 selects triangles about one fifth of the time over many draws. **Shape hold** controls how many emission ticks a selected shape lasts. One vertex produces a point and two vertices produce a line.
+- Choose vertices, outlines or translucent filled polygons. **Ring count**, **emission rate**, **radial spacing** and **direction** control how the wave travels. **Angular speed** accepts either sign. Constant, oscillating, stepped and still rotation produce different relationships between neighboring rings.
+- Drag the emitter pad or the workshop preview to reposition the center. The pad also accepts arrow keys. Choose fixed, orbit, wander or jump motion, then adjust its drift and damping. The X and Y sliders set its anchor.
+- Turn off **Erase previous wave** to expose older states. **Trail persistence** controls how much sampled history is reconstructed. The current wave remains visible when persistence is zero.
+- Edit the RGB palette and the positions of its internal stops. You can add up to eight stops. Loop advances through the palette, Mirror reverses at the endpoints and Fixed phase holds the cycle offset. A negative speed reverses cycling.
+- **Build from seed** creates the same parameter recipe each time for a given seed. **Next seed** advances to the next reproducible recipe. After generating a recipe, its individual settings remain editable.
+
+The recovered Delphi source computes vertices around a moving center, propagates polygon state with a rotation increment, samples cumulative weights for one through ten sides and rotates indexed palettes. Its drawing paths cover vertices, polylines and optional erasure. Prism Stage implements those ideas with Canvas 2D. Filled polygons, adjustable RGB stops, indexed time sampling and bounded trail reconstruction are studio design choices. Historical settings files, exact fixed-point timing, Windows palette quantization and the original screensaver’s pixel output remain outside the tested compatibility surface. The source archive SHA-256 is `6a4dafc869fe55e85952943512ffdf8a5d1681005712ad82030a66df0dd36ab7`. [Source inventory and REA evidence IDs](../RESEARCH.md#zone-rings-artifact-trail) · [Original distribution](https://www.wischik.com/scr/savers/zrings32.zip)
+
+## 3D fractal field
+
+Choose a starter, then change its field and camera. Copper petal uses a Mandelbulb, Glacier vault uses a Mandelbox, and Violet lattice uses a Menger sponge. Carved shell demonstrates a cut and a union. Ripple vessel uses an editable distance expression.
+
+- **Field geometry** controls each formula’s shape. Power changes the Mandelbulb exponent. Fold boundary adjusts the Mandelbox fold or Menger cut. Mandelbox scale changes the growth of each iteration. Formula iterations set the depth of fractal evaluation.
+- **Constructive geometry** applies up to four ordered operations to the base field. Add a step, choose a shape and select Union, Subtract or Intersect. Each operand has its own X, Y and Z offset and uniform scale. Earlier and Later change evaluation order. The three fractal formulas use the geometry controls shared with the base.
+- **Custom distance formula** defines the Formula shape for the base and any Formula operands. Use local coordinates `x`, `y`, `z`, numbers, parentheses, `+`, `-`, `*`, `/`, unary signs, `abs`, `sqrt`, `sin`, `cos`, `min`, `max` and three-argument `len`. For example, `max(len(x,y,z)-0.9, abs(y)-0.35)` intersects a sphere with a slab. Expressions compile from the same validated syntax tree on both rendering backends. The formula domain is clipped to a cube of half-width 1.5. Smaller march steps can improve surfaces when an expression overestimates its distance.
+- **Camera** controls azimuth, elevation, distance and automatic orbit speed. Drag the pad or the preview to orbit. Scroll to dolly. Arrow keys on the pad adjust the camera in steps. The sliders provide numeric alternatives.
+- **Material** uses the iterated orbit’s distance to a plane, sphere or axes to sample an editable palette. Trap color controls the strength of that mapping. Roughness changes highlight width, metallic tints highlights and reflection mixes a secondary ray with the directly shaded surface.
+- **Lighting** sets the direction of the key light. Cast shadows samples the field toward that light. Ambient occlusion samples nearby surfaces along the normal. Exposure sets output brightness.
+- **Live** and **Fine** control ray precision, step count and internal image size. WebGL uses up to approximately 230,400 and 1.1 million samples of the image plane, respectively, per frame. The software fallback uses approximately 6,400 and 17,424 pixels with smaller ray budgets. The output canvas keeps its selected display dimensions.
+
+### Path-traced stills
+
+**Trace still** captures the authored settings and camera at the selected scene time into a dedicated CPU worker. Set width, samples per pixel, surface bounces and sampling seed. A sample jitters the camera ray, estimates visibility toward a finite angular light and follows stochastically sampled diffuse or rough glossy directions. Radiance accumulates in floating point before tone mapping. The image updates by scanline tiles. Built-in live ambient occlusion is specific to the preview. The still samples visibility and indirect light along its own paths.
+
+The still is 16:9, up to 960 pixels wide. Sample count ranges from 1 through 64 and additional bounce count ranges from 1 through 5. Larger jobs take longer, especially for compound fractals and custom formulas. **Cancel** terminates the worker. Editing the scene cancels a running still. **Save PNG** downloads a finished image. Reusing the same scene, time, seed, dimensions and sampling settings reproduces the sampled image in the same runtime. Show-level keyframes, external audio, projector calibration and the live composite belong to the stage and are excluded from this authored-scene still.
+
+Swan’s manual describes GPU-driven animated fractals, real 3D rendering with path tracing and custom formulas. Prism Stage’s field editor is an independent implementation using signed or estimated distances, a bounded scalar formula language and an artistic surface material model. The tested interchange format is the native studio scene. Comparison with Swan projects, native formulas, volumetric rendering and measured physical materials remains open. [Swan 4.0 manual](https://overwhale.com/jwildfire-swan/JWildfireSwan_manual_4.0.pdf) · [Mandelbox geometry by Tom Lowe](https://sites.google.com/site/mandelbox/what-is-a-mandelbox)
+
+## Verification
+
+With Prism Stage running on localhost, run `node tests/ring-field-smoke.cjs`. The test accepts `PRISM_URL`, `PRISM_CHROME` and `PRISM_PLAYWRIGHT`. It launches one Chromium session with software WebGL and one with WebGL disabled. It compares rendered pixels after changes to shape, propagation, seed, camera, orbit trap, materials, construction order, custom formulas, quality and lighting. It checks deterministic seeking, starter selection, editor events, input rejection and teardown. The worker checks cover complete progressive passes, sample count, deterministic seeds, changed bounce depth and cancellation.

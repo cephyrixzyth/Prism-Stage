@@ -1,0 +1,136 @@
+.milk-lab {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: var(--ink, #e8ece3);
+  font: 14px var(--font, system-ui);
+}
+.milk-lab section {
+  padding: 15px;
+  border: 1px solid var(--line, #384034);
+  border-radius: 8px;
+  background: var(--panel, #1a201b);
+  min-width: 0;
+}
+.milk-lab h3 {
+  margin: 0 0 13px;
+  font-size: 16px;
+}
+.milk-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px 14px;
+  align-items: end;
+}
+.milk-lab label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted, #b7beb1);
+  font-size: 12px;
+  min-width: 0;
+}
+.milk-fields label > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+.milk-fields input,
+.milk-fields textarea,
+.milk-fields select {
+  width: 100%;
+  min-width: 0;
+}
+.milk-lab input:not([type='range']):not([type='checkbox']),
+.milk-lab select,
+.milk-lab textarea,
+.milk-lab button {
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink, #e8ece3);
+  background: var(--input, #252a25);
+  border: 1px solid var(--line, #41483f);
+  border-radius: 5px;
+  padding: 6px 8px;
+}
+.milk-lab input[type='color'] {
+  height: 32px;
+  padding: 2px;
+  border-radius: 4px;
+}
+.milk-lab input[type='range'] {
+  display: block;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent, #e6b678);
+}
+.milk-lab textarea {
+  resize: vertical;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+}
+.milk-wide,
+.milk-meters {
+  grid-column: 1/-1;
+}
+.milk-actions,
+.milk-decks,
+.milk-meters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.milk-meters label {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+}
+.milk-meters meter {
+  display: block;
+  width: 100%;
+  min-width: 30px;
+}
+.milk-decks {
+  margin-bottom: 12px;
+}
+.milk-decks button {
+  overflow-wrap: anywhere;
+}
+.milk-decks [aria-pressed='true'] {
+  background: #374434;
+  border-color: #7e9879;
+  color: #dcebd9;
+}
+.milk-lab details {
+  border-top: 1px solid var(--line, #383d35);
+  padding-top: 9px;
+  margin-top: 13px;
+}
+.milk-lab summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.milk-lab details > .milk-fields {
+  padding-top: 11px;
+}
+.milk-lab .milk-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: 29px;
+}
+.milk-lab .milk-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent, #e6b678);
+}
+.milk-status {
+  margin: 0;
+  color: var(--accent, #e6b678);
+  font-size: 12px;
+}
+.milk-status:empty {
+  display: none;
+}

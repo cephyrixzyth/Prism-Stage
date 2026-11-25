@@ -1,0 +1,194 @@
+{
+  "format": "prism-factory-validation",
+  "version": 1,
+  "collections": 25,
+  "presets": 3096,
+  "individualArtworksVerifiedAgainstRecipes": 3096,
+  "tileDimensions": [
+    160,
+    90
+  ],
+  "renderPath": "Native artwork compositor in Chromium, WebGL 2 and canvas, with fixed synthetic sound.",
+  "distinctDecodedThumbnailPixels": 3096,
+  "minimumUniqueRgbColorsPerTile": 432,
+  "medianUniqueRgbColorsPerTile": 5145.0,
+  "banks": [
+    {
+      "collection": "bandpass-arcade",
+      "renders": 128,
+      "minDecodedColors": 3228,
+      "minUncompressedRgbMeanStdDev": 45.77,
+      "thumbnailSheetSHA256": "83a06659fc8fd66f37a457cd18c97daefbbc85a70260bb0882d47ac240f6075b"
+    },
+    {
+      "collection": "cathode-atlas",
+      "renders": 128,
+      "minDecodedColors": 532,
+      "minUncompressedRgbMeanStdDev": 32.11,
+      "thumbnailSheetSHA256": "04a95707f0462e8d071a31432137ca1d6e8bd37493fba01145485994a90c2c45"
+    },
+    {
+      "collection": "crossing-wavefronts",
+      "renders": 128,
+      "minDecodedColors": 1012,
+      "minUncompressedRgbMeanStdDev": 40.11,
+      "thumbnailSheetSHA256": "cb1efcdd17da3a58fc08da74d1023f1500d5db321c109c1576a9c74d133e614a"
+    },
+    {
+      "collection": "doppler-chart",
+      "renders": 128,
+      "minDecodedColors": 1698,
+      "minUncompressedRgbMeanStdDev": 37.79,
+      "thumbnailSheetSHA256": "b321e70b918ea97e9b7c8bcb2fe00906ec60ce11674c32dd42d656facc531974"
+    },
+    {
+      "collection": "echo-forge",
+      "renders": 128,
+      "minDecodedColors": 3934,
+      "minUncompressedRgbMeanStdDev": 68.03,
+      "thumbnailSheetSHA256": "69234e4e7c2998def205f42e869a7a602870e7936cc4fcd68cc0d892830216d0"
+    },
+    {
+      "collection": "estuary-charts",
+      "renders": 128,
+      "minDecodedColors": 1126,
+      "minUncompressedRgbMeanStdDev": 29.94,
+      "thumbnailSheetSHA256": "fe72f091a1cbea1e76c59a1f20b010dc17a52e166e7005e7c5342aad06a7c507"
+    },
+    {
+      "collection": "fern-archives",
+      "renders": 128,
+      "minDecodedColors": 1192,
+      "minUncompressedRgbMeanStdDev": 47.09,
+      "thumbnailSheetSHA256": "001e3fca11c8a07adb7d767b9ac51fd2ae3d788613976c70cb23d5f244f12c54"
+    },
+    {
+      "collection": "folded-monuments",
+      "renders": 128,
+      "minDecodedColors": 1904,
+      "minUncompressedRgbMeanStdDev": 27.93,
+      "thumbnailSheetSHA256": "52a6374506f066acd1b4281a6b24e1e1c9e12e143894cacbf2489175a1aee5ce"
+    },
+    {
+      "collection": "harmonic-loom",
+      "renders": 128,
+      "minDecodedColors": 1410,
+      "minUncompressedRgbMeanStdDev": 40.05,
+      "thumbnailSheetSHA256": "eac432038899ef736f051b2bead41aad33f3fb560a18fd03d9841928ec15462c"
+    },
+    {
+      "collection": "inlaid-courts",
+      "renders": 128,
+      "minDecodedColors": 1159,
+      "minUncompressedRgbMeanStdDev": 30.2,
+      "thumbnailSheetSHA256": "4539da68f132ec8b9269c14470275c98673981687afc696c054d1e6ddb3ed2c3"
+    },
+    {
+      "collection": "iris-machines",
+      "renders": 128,
+      "minDecodedColors": 1923,
+      "minUncompressedRgbMeanStdDev": 35.09,
+      "thumbnailSheetSHA256": "b3c7ddc0ab12d8eedbfd019a4f3e44b50fc486713848ad6412a8d81c66c38dfd"
+    },
+    {
+      "collection": "julia-jewels",
+      "renders": 128,
+      "minDecodedColors": 2101,
+      "minUncompressedRgbMeanStdDev": 55.21,
+      "thumbnailSheetSHA256": "2658de60f60ecfa4305936e3f0d8c155a533d3088d20407c2ffe495eba344f20"
+    },
+    {
+      "collection": "kinetic-louvres",
+      "renders": 128,
+      "minDecodedColors": 2405,
+      "minUncompressedRgbMeanStdDev": 36.64,
+      "thumbnailSheetSHA256": "0fff0d89265af48b4c5a6a3a875916dd425de492f2f09b6867e41e8b997c847e"
+    },
+    {
+      "collection": "kinetic-studies",
+      "renders": 24,
+      "minUncompressedRgbMeanStdDev": 14.31,
+      "thumbnailSheetSHA256": "13cfcd0dc9ac9c3c3e4c93ab45f006ad03abc6d2430309e966eac250b1d5b44c",
+      "minDecodedColors": 678
+    },
+    {
+      "collection": "lantern-frontage",
+      "renders": 128,
+      "minDecodedColors": 2170,
+      "minUncompressedRgbMeanStdDev": 40.19,
+      "thumbnailSheetSHA256": "3c3f7ba5516a9dcc639b64ab43b84061f7b7e0b0b760b1de41f4365db29c8a17"
+    },
+    {
+      "collection": "orbital-engraving",
+      "renders": 128,
+      "minDecodedColors": 2447,
+      "minUncompressedRgbMeanStdDev": 43.17,
+      "thumbnailSheetSHA256": "1f3c2ddf105f3c45076c935d1ab5897d88c53d42f6411422aee042f5bf38c195"
+    },
+    {
+      "collection": "percussion-tesserae",
+      "renders": 128,
+      "minDecodedColors": 2073,
+      "minUncompressedRgbMeanStdDev": 55.0,
+      "thumbnailSheetSHA256": "fdbd94251121d29623cc0b9a467caeab323e243e8340c5dcc431ac27f5e66534"
+    },
+    {
+      "collection": "petri-gardens",
+      "renders": 128,
+      "minDecodedColors": 697,
+      "minUncompressedRgbMeanStdDev": 30.9,
+      "thumbnailSheetSHA256": "daf7b85b5cdd1dd82564637f29f24eb09804801ca5f3a931db3783c498048923"
+    },
+    {
+      "collection": "porcelain-currents",
+      "renders": 128,
+      "minDecodedColors": 1546,
+      "minUncompressedRgbMeanStdDev": 28.63,
+      "thumbnailSheetSHA256": "cb2df86b53457817028af01222ce5a44aa0cb1bbf3806569717bf88c22797ecc"
+    },
+    {
+      "collection": "proscenium-silks",
+      "renders": 128,
+      "minDecodedColors": 969,
+      "minUncompressedRgbMeanStdDev": 33.12,
+      "thumbnailSheetSHA256": "c4b5b1b68f9c3f1390074f9b53b74c4dfb3c38c45a74b023c081a65267e3e76c"
+    },
+    {
+      "collection": "receding-arcades",
+      "renders": 128,
+      "minDecodedColors": 1468,
+      "minUncompressedRgbMeanStdDev": 25.1,
+      "thumbnailSheetSHA256": "ece52db411b29857657ff0f2717d5946b2d7526daf5c1ad449cd4ec92570a18a"
+    },
+    {
+      "collection": "shuttle-loom",
+      "renders": 128,
+      "minDecodedColors": 1527,
+      "minUncompressedRgbMeanStdDev": 27.03,
+      "thumbnailSheetSHA256": "7ca24087512eeca1b5e918d3415901dc29d9246c64496ce3b9cdab86572bb89b"
+    },
+    {
+      "collection": "sidereal-loom",
+      "renders": 128,
+      "minDecodedColors": 432,
+      "minUncompressedRgbMeanStdDev": 15.49,
+      "thumbnailSheetSHA256": "dbbee4491a0e1c8cd4ea72af68f2363db0b2f47ddfe3f7751f12c3bd46b97573"
+    },
+    {
+      "collection": "spectral-traverse",
+      "renders": 128,
+      "minDecodedColors": 1218,
+      "minUncompressedRgbMeanStdDev": 30.58,
+      "thumbnailSheetSHA256": "3c5cb49c9033fec74eab8010b828af6bce3cd939014e47bc0e2c37ac93a8807d"
+    },
+    {
+      "collection": "terrace-atlas",
+      "renders": 128,
+      "minDecodedColors": 1634,
+      "minUncompressedRgbMeanStdDev": 27.87,
+      "thumbnailSheetSHA256": "4d176f6c0f8c3cf792a8d46cd35bf41c96723b8945ef9a1a68a07cd043fbfbc1"
+    }
+  ],
+  "byteIdenticalArtworksRetainedFromPreviousPack": 3072,
+  "artworkPackSHA256": "577a8cbcd67915b89e88e7f3536700bb6cc96fb06b894dc94a09adfaf01b36c4"
+}
