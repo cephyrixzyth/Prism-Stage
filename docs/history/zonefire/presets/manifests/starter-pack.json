@@ -1,0 +1,21 @@
+{
+  "packId": "zonefire-starter",
+  "title": "ZoneFire Starter Pack",
+  "engine": "flame-webgpu",
+  "targetCount": 100,
+  "sources": [
+    {
+      "name": "FRACTALLOOT",
+      "url": "https://github.com/chronologicaldot/FRACTALLOOT",
+      "license": "verify-per-file",
+      "importFormat": "jwildfire"
+    },
+    {
+      "name": "FRACTALLOOP",
+      "url": "https://github.com/JanDjmd/FRACTALLOOP",
+      "license": "verify-per-file",
+      "importFormat": "jwildfire"
+    }
+  ],
+  "notes": "Production packs target 5k+ per category via automated import, dedupe, and tagging — not manual authorship."
+}

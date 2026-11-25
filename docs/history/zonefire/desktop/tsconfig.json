@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "types": ["@webgpu/types"],
+    "baseUrl": ".",
+    "paths": {
+      "@zonefire/core": ["../../packages/core/src/index.ts"],
+      "@zonefire/engine-audio": ["../../packages/engine-audio/src/index.ts"],
+      "@zonefire/engine-flame": ["../../packages/engine-flame/src/index.ts"],
+      "@zonefire/presets": ["../../packages/presets/src/index.ts"]
+    }
+  },
+  "include": ["src", "../../packages/core/src", "../../packages/engine-audio/src", "../../packages/engine-flame/src", "../../packages/presets/src"]
+}

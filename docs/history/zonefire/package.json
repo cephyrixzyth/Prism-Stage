@@ -1,0 +1,15 @@
+{
+  "name": "zonefire",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cross-platform visual studio — flames, audio, presets, render farm",
+  "scripts": {
+    "dev": "npm run dev --prefix apps/desktop",
+    "build": "npm run build --prefix apps/desktop",
+    "typecheck": "npm run typecheck --prefix apps/desktop",
+    "install:app": "npm install --prefix apps/desktop"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,25 @@
+services:
+  zonefire-api:
+    image: node:20-alpine
+    working_dir: /app
+    command: ["node", "-e", "console.log('ZoneFire API placeholder — Phase 2')"]
+    ports:
+      - "8787:8787"
+    volumes:
+      - ./data/presets:/data/presets
+      - ./data/renders:/data/renders
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(0)"]
+      interval: 30s
+
+  zonefire-render-worker:
+    image: eclipse-temurin:21-jre
+    working_dir: /worker
+    command: ["sh", "-c", "echo JWildfire sidecar placeholder — mount JAR in Phase 2 && sleep infinity"]
+    volumes:
+      - ./data/renders:/renders
+      - ./sidecar:/worker
+
+volumes:
+  presets:
+  renders:
