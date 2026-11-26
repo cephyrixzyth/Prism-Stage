@@ -23,6 +23,7 @@ import { defaultNetworkSettings } from './network-stream.js';
 import { createSettings, createAudioShaper, SETTINGS_KEY } from './settings.js';
 import { createLocalStage } from './local-stage.js';
 import { mountSettingsPage } from './settings-page.js';
+import { createPerformance } from './performance.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -50,7 +51,7 @@ const signal = createInput($('audio-player'), () => {
 // Sensitivity, gate and band weights from Settings apply to every consumer of the input.
 const rawSample = signal.sample,
   shapeAudio = createAudioShaper();
-signal.sample = (t) => shapeAudio(rawSample(t), settings.values(), t);
+signal.sample = (t) => shapeAudio(rawSample(t), perf ? perf.values() : settings.values(), t);
 const catalog = () => [...PRESETS, ...state.assets];
 let factoryScenes = new Map();
 const sceneById = (id) => factoryScenes.get(id) || catalog().find((item) => item.id === id);
@@ -68,7 +69,8 @@ let time = 0,
   saveTimer = 0,
   noticeTimer = 0,
   storageWarning = false;
-let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask, local, settingsPage;
+let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask, local, settingsPage, perf;
+let modulated = false;
 const showClock = mountShowClock({
   node: $,
   cues: () => state.cues,
@@ -221,6 +223,7 @@ function selectScene(scene, controls = DEFAULTS, fade = state.fade) {
   highlight();
   editor?.refresh();
   workshop?.refresh();
+  perf?.sync();
   changed();
 }
 function stopSequence() {
@@ -539,6 +542,14 @@ function blackout() {
   syncPlay();
   local?.sync();
 }
+function setControl(name, value) {
+  if (!Object.hasOwn(DEFAULTS, name)) return;
+  state.controls[name] = Math.min(1, Math.max(0, value));
+  mixer.active.controls = { ...state.controls };
+  dirty = true;
+  syncParameters();
+  changed();
+}
 function cueAction(direction, fade) {
   if (!state.cues.length) return notify('Add cues in the Cue list first.');
   if (!state.playing) togglePlay();
@@ -666,6 +677,7 @@ async function restore(raw, rev) {
   renderGallery();
   renderCues();
   outputSummary();
+  perf?.sync();
   navigate();
   changed();
 }
@@ -956,6 +968,7 @@ function bind() {
       presetBrowser?.dispose();
       midi?.dispose();
       local?.dispose();
+      perf?.dispose();
       settings.flush();
     }
   });
@@ -970,6 +983,7 @@ function animate(stamp) {
   // A hidden/throttled control window resumes the active cue instead of skipping the show.
   const dt = state.playing ? Math.min(document.hidden ? 0.25 : 5, rawDelta) : 0;
   // Speed changes how fast visuals evolve; cue hold times and crossfades stay in real seconds.
+  perf.tick(stamp);
   time += dt * local.speed();
   meterAge += rawDelta;
   frameAge += rawDelta;
@@ -989,9 +1003,20 @@ function animate(stamp) {
     const a = signal.sample(time);
     if ((state.playing || dirty) && local.shouldRender(stamp)) {
       // Freeze holds the last composite; blackout and the master look still apply to it.
+      // LFOs modulate the live deck's controls without changing the saved values.
+      const live = perf.controls(state.controls);
+      if (live) {
+        mixer.active.controls = live;
+        modulated = true;
+      } else if (modulated) {
+        mixer.active.controls = { ...state.controls };
+        modulated = false;
+      }
       if (local.frozen) mixer.display(state.blackout);
       else mixer.render(time, dt, a, state.blackout);
+      perf.composite(time, a, state.blackout, local.frozen, stamp);
       local.postProcess(state.blackout);
+      perf.limit(state.blackout, stamp);
       dirty = false;
     }
     local.renderOutputs(stamp);
@@ -1046,14 +1071,7 @@ async function start() {
       midi = mountMidi($('performance-midi'), {
         onTimecode: (clock) => showClock.receive(clock),
         onClockPortChange: () => showClock.portChanged(),
-        setControl(name, value) {
-          if (!Object.hasOwn(DEFAULTS, name)) return;
-          state.controls[name] = value;
-          mixer.active.controls = { ...state.controls };
-          dirty = true;
-          syncParameters();
-          changed();
-        },
+        setControl,
         nextCue: () => jump(1),
         previousCue: () => jump(-1),
         toggleBlackout: blackout,
@@ -1075,8 +1093,30 @@ async function start() {
       bitrate: Number(settings.get('capture.recordBitrate')) * 1e6,
     }),
   });
+  perf = createPerformance({
+    settings,
+    program: preview,
+    host: $('performance-host'),
+    notify,
+    invalidate: () => {
+      dirty = true;
+    },
+    catalog,
+    makeDeck: (id) => create(sceneById(id), state.resolution, DEFAULTS),
+    takeScene(id) {
+      const scene = sceneById(id);
+      if (!scene) throw new Error('That scene is no longer in this show.');
+      selectScene(scene, DEFAULTS, 0);
+      stopSequence();
+    },
+    currentScene: () => state.scene,
+    sceneName: (id) => sceneById(id)?.name || '',
+    setControl,
+  });
   local = createLocalStage({
     settings,
+    values: perf.values,
+    extraHandlers: perf.handlers,
     program: preview,
     notify,
     invalidate: () => {

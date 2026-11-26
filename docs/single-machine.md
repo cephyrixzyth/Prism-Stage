@@ -28,6 +28,17 @@ Under *Scene controls* on the Live stage:
 - **Master dimmer** darkens the program before it reaches every output and recording.
 - **Tap** sets the tempo; the dot flashes on the beat. **Autopilot** changes scene every N beats (next scene, random scene or next cue, with a choice of crossfade).
 
+## Performance panel
+
+Below the monitor on the Live stage:
+
+- **Macros**: eight faders. Open *Assign macros* to point each one at up to two targets (scene controls, speed, dimmer, look, audio sensitivity, crossfader, strobe) with the range it sweeps.
+- **A/B decks**: deck A is the live program; choose a scene for deck B and blend with the crossfader. *Auto* fades across over the time set in Settings, *Take B* makes B live and resets the fader, *A → B* copies the live scene into B.
+- **LFOs**: four oscillators (sine, triangle, ramps, square, random steps, smooth random), free-running in hertz or locked to the tempo, each modulating any target. Modulation never changes your saved values.
+- **Strobe**: latch (**X**) or hold, white / black / colour / invert, free rate or beat-synced.
+- **Flash limiter** (Settings → Strobe, flash safety and crossfader, on by default): caps the strobe and softens full-picture brightness swings so the output stays at or under 3 flashes a second (adjustable down to 1). It is an aid, not a guarantee.
+- **Learn** (**L**): press Learn, click any button, slider, switch or menu anywhere in the studio, including the Settings page, then move a MIDI knob, hit a pad or press a key. Mappings are listed in the panel and kept on this computer. A learned key takes priority over a built-in shortcut.
+
 ## Settings page
 
 The **Settings** page in the sidebar holds every preference. They are saved on this computer, separately from the show, so exporting or opening a show never changes them. Sections:
@@ -40,6 +51,7 @@ The **Settings** page in the sidebar holds every preference. They are saved on t
 | Master look | Dimmer, brightness, contrast, saturation, hue, soften, invert, monochrome, mirror (rear projection), flip (ceiling mount) |
 | Audio response | Sensitivity, noise gate, bass / mid / treble weight, smoothing |
 | Tempo and autopilot | BPM, autopilot, interval, what it picks, crossfade |
+| Strobe, flash safety and crossfader | Limiter, max flashes, flash threshold, strobe style, colour, timing, rate, length, auto crossfade time |
 | Startup | Page to open, start paused, start in blackout |
 | Interface | Accent colour, message duration, frame-rate readout, mini monitor position and size, reduced motion |
 | Stills and recording | Image format and quality, recording frame rate and bit rate |
@@ -65,6 +77,9 @@ Use the search box to find a setting, *Reset section* to restore one group, and 
 | ] / [ / \ | Faster, slower, normal speed |
 | = / − | Dimmer up / down |
 | T / A | Tap tempo / autopilot |
+| X | Strobe |
+| C / Shift C | Auto crossfade / take deck B |
+| L | Learn mode |
 | S / Shift R | Save still / record |
 | Shift , | Settings |
 | Shift / | Shortcut help |
