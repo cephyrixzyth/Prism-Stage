@@ -2,6 +2,7 @@ import { clamp, withMotion } from './lab-form.js';
 import { mediaTargets, validateMedia, videoTime } from './media-model.js';
 import { prepareImage, prepareClip, onClipStored, openClip, seekVideo } from './media-assets.js';
 import { keepCamera } from './media-camera.js';
+import { requestFrame } from './frame-request.js';
 
 export async function prepareMedia(raw) {
   const s = validateMedia(raw);
@@ -107,7 +108,8 @@ export function createMediaPlayer(canvas, raw, initial) {
     live = null,
     releaseCamera = null,
     error = '',
-    liveSeeking = false;
+    liveSeeking = false,
+    settledTarget = NaN;
   let loading = Promise.resolve(),
     lastTime = 0;
   const id = (o) =>
@@ -116,6 +118,7 @@ export function createMediaPlayer(canvas, raw, initial) {
     clip?.dispose();
     clip = null;
     liveSeeking = false;
+    settledTarget = NaN;
     if (live) {
       live.pause();
       live.srcObject = null;
@@ -133,6 +136,10 @@ export function createMediaPlayer(canvas, raw, initial) {
       live = document.createElement('video');
       live.muted = true;
       live.playsInline = true;
+      const camera = live;
+      camera.addEventListener('loadeddata', () => {
+        if (!disposed && live === camera) requestFrame();
+      });
       releaseCamera = keepCamera((stream) => {
         if (!live) return;
         live.srcObject = stream;
@@ -155,6 +162,8 @@ export function createMediaPlayer(canvas, raw, initial) {
         error = e.message;
       }
     }
+    // The loaded image, poster or decoded clip replaces whatever the last paused frame drew.
+    if (!disposed && rev === generation) requestFrame();
   }
   loading = attach(initial);
   const unsubscribe = onClipStored((e) => {
@@ -169,7 +178,12 @@ export function createMediaPlayer(canvas, raw, initial) {
       if (clip?.video.readyState >= 2 && !liveSeeking && !clip.video.seeking) {
         const target = videoTime(p, time),
           video = clip.video;
-        if (Math.abs(video.currentTime - target) > 0.018) {
+        // A browser may land a seek a few milliseconds off, or fail it; settledTarget stops
+        // the redraw that follows from seeking the same target again in a loop.
+        if (
+          Math.abs(video.currentTime - target) > 0.018 &&
+          !(Math.abs(settledTarget - target) < 0.001)
+        ) {
           const rev = generation;
           liveSeeking = true;
           seekVideo(video, target)
@@ -177,7 +191,11 @@ export function createMediaPlayer(canvas, raw, initial) {
               if (rev === generation) error = e.message;
             })
             .finally(() => {
-              if (rev === generation) liveSeeking = false;
+              if (rev !== generation || disposed) return;
+              liveSeeking = false;
+              settledTarget = target;
+              // The frame drawn while seeking was stale; draw again now the target frame is decoded.
+              requestFrame();
             });
         }
       }

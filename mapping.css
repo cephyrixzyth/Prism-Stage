@@ -320,7 +320,7 @@ html:has(.prism-output),
 .prism-output {
   font-family: system-ui, sans-serif;
 }
-.prism-output.idle {
+.prism-output.idle:not(.keep-cursor) {
   cursor: none;
 }
 .prism-output #output-help {
