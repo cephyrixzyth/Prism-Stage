@@ -1,0 +1,432 @@
+// Studio preferences belong to this computer, not to a show file. They live in
+// their own storage slot so show autosave, export and import never touch them.
+export const SETTINGS_KEY = 'prism-stage.settings.v1';
+
+const fits = [
+  ['contain', 'Fit inside (letterbox)'],
+  ['cover', 'Fill screen (crop edges)'],
+  ['fill', 'Stretch to screen'],
+];
+const pages = [
+  ['remember', 'Last page used'],
+  ['stage', 'Live stage'],
+  ['presets', 'Preset library'],
+  ['workshop', 'Scene workshop'],
+  ['cues', 'Cue list'],
+  ['mapping', 'Projection'],
+];
+
+// Keyboard bindings use KeyboardEvent.code with an optional "Shift+" prefix, so
+// they follow key position and work on any keyboard layout.
+export const ACTIONS = [
+  ['togglePlay', 'Pause or resume animation', 'Space'],
+  ['blackout', 'Blackout', 'KeyB'],
+  ['fadeBlack', 'Fade to black and back', 'KeyK'],
+  ['freeze', 'Freeze frame', 'KeyZ'],
+  ['present', 'Present on this screen', 'KeyP'],
+  ['openOutput', 'Open projector window', 'KeyO'],
+  ['pip', 'Floating preview window', 'KeyI'],
+  ['miniMonitor', 'Show or hide mini monitor', 'KeyM'],
+  ['nextCue', 'Go to next cue (crossfade)', 'ArrowRight'],
+  ['cutCue', 'Cut to next cue', 'Shift+ArrowRight'],
+  ['prevCue', 'Back to previous cue', 'ArrowLeft'],
+  ['nextScene', 'Next scene in library', 'Period'],
+  ['prevScene', 'Previous scene in library', 'Comma'],
+  ['randomScene', 'Random scene', 'KeyR'],
+  ['speedUp', 'Speed up', 'BracketRight'],
+  ['speedDown', 'Slow down', 'BracketLeft'],
+  ['speedReset', 'Normal speed', 'Backslash'],
+  ['dimUp', 'Master dimmer up', 'Equal'],
+  ['dimDown', 'Master dimmer down', 'Minus'],
+  ['tap', 'Tap tempo', 'KeyT'],
+  ['autopilot', 'Autopilot on or off', 'KeyA'],
+  ['strobe', 'Strobe on or off', 'KeyX'],
+  ['xfadeAuto', 'Auto crossfade A ↔ B', 'KeyC'],
+  ['swapAB', 'Take deck B live', 'Shift+KeyC'],
+  ['learn', 'Learn mode for MIDI and keys', 'KeyL'],
+  ['still', 'Save program image', 'KeyS'],
+  ['record', 'Start or stop recording', 'Shift+KeyR'],
+  ['settings', 'Open settings', 'Shift+Comma'],
+  ['help', 'Show keyboard shortcuts', 'Shift+Slash'],
+];
+
+export const SECTIONS = [
+  {
+    id: 'present',
+    title: 'Present on this computer',
+    description:
+      'Run the show on the screen you are using, with no second computer or projector window. Press the present key or the Present button; Escape returns to the studio.',
+    items: [
+      { key: 'present.fullscreen', label: 'Use fullscreen', type: 'bool', default: true,
+        help: 'Off fills the browser window instead, which is handy beside other apps.' },
+      { key: 'present.fit', label: 'Picture fit', type: 'select', options: fits, default: 'contain' },
+      { key: 'present.source', label: 'Image', type: 'select', default: 'program',
+        options: [['program', 'Program canvas'], ['mapped', 'Selected projection output (corners, crop, blends)']] },
+      { key: 'present.hideCursor', label: 'Hide the pointer when idle', type: 'bool', default: true },
+      { key: 'present.hudSeconds', label: 'Hide on-screen controls after', type: 'number', unit: 's',
+        min: 0, max: 60, step: 0.5, default: 2.5, help: '0 keeps the controls visible.' },
+      { key: 'present.showInfo', label: 'Show scene and cue in the controls', type: 'bool', default: true },
+      { key: 'present.background', label: 'Letterbox colour', type: 'color', default: '#000000' },
+    ],
+  },
+  {
+    id: 'output',
+    title: 'Projector windows',
+    description: 'Windows opened from Projection or the Open output button.',
+    items: [
+      { key: 'output.display', label: 'Open on display', type: 'display', default: 'auto',
+        help: 'Choose Detect displays to list every screen attached to this computer (Chrome and Edge).' },
+      { key: 'output.coverDisplay', label: 'Size the window to cover that display', type: 'bool', default: true },
+      { key: 'output.width', label: 'Window width', type: 'number', unit: 'px', min: 320, max: 7680, step: 1, default: 960 },
+      { key: 'output.height', label: 'Window height', type: 'number', unit: 'px', min: 180, max: 4320, step: 1, default: 540 },
+      { key: 'output.clickFullscreen', label: 'Single click enters fullscreen', type: 'bool', default: false },
+      { key: 'output.hideCursor', label: 'Hide the pointer when idle', type: 'bool', default: true },
+      { key: 'output.hudSeconds', label: 'Hide the window label after', type: 'number', unit: 's',
+        min: 0.5, max: 60, step: 0.5, default: 2.6 },
+      { key: 'output.background', label: 'Background colour', type: 'color', default: '#000000' },
+    ],
+  },
+  {
+    id: 'playback',
+    title: 'Playback',
+    description: 'How the program animates. Speed and dimmer are also on the Live stage.',
+    items: [
+      { key: 'playback.speed', label: 'Animation speed', type: 'range', min: 0.1, max: 4, step: 0.05, default: 1, unit: '×' },
+      { key: 'playback.fpsCap', label: 'Frame rate limit', type: 'select', default: '0',
+        options: [['0', 'Display rate'], ['60', '60 fps'], ['50', '50 fps'], ['30', '30 fps'], ['25', '25 fps'], ['24', '24 fps'], ['15', '15 fps (low power)']] },
+      { key: 'playback.fadeBlackSeconds', label: 'Fade to black time', type: 'number', unit: 's', min: 0, max: 30, step: 0.1, default: 2 },
+      { key: 'playback.speedStep', label: 'Speed key step', type: 'number', unit: '×', min: 0.01, max: 1, step: 0.01, default: 0.1 },
+      { key: 'playback.dimStep', label: 'Dimmer key step', type: 'number', unit: '%', min: 1, max: 50, step: 1, default: 10 },
+    ],
+  },
+  {
+    id: 'look',
+    title: 'Master look',
+    description:
+      'Final adjustments applied to the program before it reaches the monitor, projector windows, network receivers and recordings. Saved on this computer, not in the show.',
+    items: [
+      { key: 'look.dimmer', label: 'Master dimmer', type: 'range', min: 0, max: 1, step: 0.01, default: 1, unit: '%' },
+      { key: 'look.brightness', label: 'Brightness', type: 'range', min: 0, max: 2, step: 0.01, default: 1, unit: '%' },
+      { key: 'look.contrast', label: 'Contrast', type: 'range', min: 0, max: 2, step: 0.01, default: 1, unit: '%' },
+      { key: 'look.saturation', label: 'Saturation', type: 'range', min: 0, max: 3, step: 0.01, default: 1, unit: '%' },
+      { key: 'look.hue', label: 'Hue rotate', type: 'range', min: -180, max: 180, step: 1, default: 0, unit: '°' },
+      { key: 'look.blur', label: 'Soften', type: 'range', min: 0, max: 12, step: 0.5, default: 0, unit: 'px' },
+      { key: 'look.invert', label: 'Invert colours', type: 'bool', default: false },
+      { key: 'look.grayscale', label: 'Monochrome', type: 'bool', default: false },
+      { key: 'look.flipH', label: 'Mirror left to right (rear projection)', type: 'bool', default: false },
+      { key: 'look.flipV', label: 'Flip upside down (ceiling mount)', type: 'bool', default: false },
+    ],
+  },
+  {
+    id: 'audio',
+    title: 'Audio response',
+    description: 'Shapes how strongly the live input drives the visuals.',
+    items: [
+      { key: 'audio.gain', label: 'Input sensitivity', type: 'range', min: 0, max: 4, step: 0.05, default: 1, unit: '×' },
+      { key: 'audio.gate', label: 'Noise gate', type: 'range', min: 0, max: 0.5, step: 0.01, default: 0, unit: '%',
+        help: 'Ignore levels below this, so room noise does not move the picture.' },
+      { key: 'audio.bass', label: 'Bass weight', type: 'range', min: 0, max: 3, step: 0.05, default: 1, unit: '×' },
+      { key: 'audio.mid', label: 'Mid weight', type: 'range', min: 0, max: 3, step: 0.05, default: 1, unit: '×' },
+      { key: 'audio.treble', label: 'Treble weight', type: 'range', min: 0, max: 3, step: 0.05, default: 1, unit: '×' },
+      { key: 'audio.smoothing', label: 'Smoothing', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0, unit: '%',
+        help: 'Higher values make the picture follow the music more gently.' },
+    ],
+  },
+  {
+    id: 'tempo',
+    title: 'Tempo and autopilot',
+    description:
+      'Tap the tempo on the Live stage (or with the tap key) and let the studio change scenes on the beat. Useful when one person runs music and visuals.',
+    items: [
+      { key: 'tempo.bpm', label: 'Tempo', type: 'number', unit: 'BPM', min: 20, max: 300, step: 0.1, default: 120 },
+      { key: 'tempo.autopilot', label: 'Autopilot changes scenes on the beat', type: 'bool', default: false },
+      { key: 'tempo.beats', label: 'Change every', type: 'select', default: '32',
+        options: [['4', '4 beats (1 bar)'], ['8', '8 beats (2 bars)'], ['16', '16 beats (4 bars)'], ['32', '32 beats (8 bars)'], ['64', '64 beats (16 bars)']] },
+      { key: 'tempo.mode', label: 'Autopilot picks', type: 'select', default: 'next',
+        options: [['next', 'Next scene in the library'], ['random', 'A random scene'], ['cue', 'The next cue']] },
+      { key: 'tempo.fade', label: 'Autopilot crossfade', type: 'select', default: 'show',
+        options: [['show', 'Show crossfade'], ['0', 'Cut'], ['beat', 'One beat'], ['bar', 'One bar']] },
+    ],
+  },
+  {
+    id: 'strobe',
+    title: 'Strobe, flash safety and crossfader',
+    description:
+      'The flash limiter is on by default. It caps the strobe and softens any sudden full-picture brightness swings so the output stays at or under the chosen number of flashes per second, following photosensitive-epilepsy guidance (three per second). It is an aid, not a guarantee: check content before showing it to an audience.',
+    items: [
+      { key: 'safety.limiter', label: 'Flash limiter', type: 'bool', default: true },
+      { key: 'safety.maxFlashes', label: 'Maximum flashes per second', type: 'number', unit: '/s', min: 1, max: 3, step: 1, default: 3 },
+      { key: 'safety.threshold', label: 'Brightness change counted as a flash', type: 'range', min: 0.05, max: 0.5, step: 0.01, default: 0.1, unit: '%' },
+      { key: 'strobe.mode', label: 'Strobe style', type: 'select', default: 'white',
+        options: [['white', 'White flashes'], ['black', 'Black gaps'], ['color', 'Colour flashes'], ['invert', 'Invert flashes']] },
+      { key: 'strobe.color', label: 'Strobe colour', type: 'color', default: '#ffffff' },
+      { key: 'strobe.sync', label: 'Strobe timing', type: 'select', default: '0',
+        options: [['0', 'Free rate'], ['1', 'Every beat'], ['0.5', 'Eighth notes'], ['0.25', 'Sixteenth notes'], ['2', 'Every other beat']] },
+      { key: 'strobe.rate', label: 'Strobe rate', type: 'range', min: 0.5, max: 20, step: 0.5, default: 3, unit: ' Hz' },
+      { key: 'strobe.duty', label: 'Flash length', type: 'range', min: 0.05, max: 0.9, step: 0.05, default: 0.3, unit: '%' },
+      { key: 'xfade.seconds', label: 'Auto crossfade time', type: 'number', unit: 's', min: 0.1, max: 60, step: 0.1, default: 3 },
+    ],
+  },
+  {
+    id: 'startup',
+    title: 'Startup',
+    description: 'What the studio does when it opens. Your saved show always reopens.',
+    items: [
+      { key: 'startup.page', label: 'Open on', type: 'select', options: pages, default: 'remember' },
+      { key: 'startup.paused', label: 'Start paused', type: 'bool', default: false },
+      { key: 'startup.blackout', label: 'Start in blackout', type: 'bool', default: false },
+      { key: 'startup.lastPage', label: 'Last page', type: 'hidden', default: 'stage' },
+    ],
+  },
+  {
+    id: 'interface',
+    title: 'Interface',
+    items: [
+      { key: 'ui.accent', label: 'Accent colour', type: 'color', default: '#e8ba7c' },
+      { key: 'ui.noticeSeconds', label: 'Keep messages on screen for', type: 'number', unit: 's', min: 1, max: 60, step: 0.5, default: 5.2 },
+      { key: 'ui.showFps', label: 'Show frame rate', type: 'bool', default: true },
+      { key: 'ui.miniMonitor', label: 'Mini monitor on other pages', type: 'bool', default: false,
+        help: 'A small live view of the program while you work in the library, workshop or projection pages.' },
+      { key: 'ui.miniCorner', label: 'Mini monitor position', type: 'select', default: 'bottom-right',
+        options: [['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left'], ['top-right', 'Top right'], ['top-left', 'Top left']] },
+      { key: 'ui.miniSize', label: 'Mini monitor width', type: 'number', unit: 'px', min: 160, max: 640, step: 10, default: 280 },
+      { key: 'ui.reduceMotion', label: 'Reduce interface animation', type: 'bool', default: false },
+    ],
+  },
+  {
+    id: 'capture',
+    title: 'Stills and recording',
+    items: [
+      { key: 'capture.stillFormat', label: 'Still image format', type: 'select', default: 'png',
+        options: [['png', 'PNG (lossless)'], ['jpeg', 'JPEG'], ['webp', 'WebP']] },
+      { key: 'capture.stillQuality', label: 'JPEG / WebP quality', type: 'range', min: 0.3, max: 1, step: 0.01, default: 0.92, unit: '%' },
+      { key: 'capture.recordFps', label: 'Recording frame rate', type: 'select', default: '30',
+        options: [['24', '24 fps'], ['25', '25 fps'], ['30', '30 fps'], ['50', '50 fps'], ['60', '60 fps']] },
+      { key: 'capture.recordBitrate', label: 'Recording quality', type: 'select', default: '0',
+        options: [['0', 'Browser default'], ['4', '4 Mbit/s'], ['8', '8 Mbit/s'], ['16', '16 Mbit/s'], ['32', '32 Mbit/s'], ['64', '64 Mbit/s']] },
+    ],
+  },
+  {
+    id: 'keys',
+    title: 'Keyboard shortcuts',
+    description:
+      'Click a shortcut and press the new key. Shortcuts are ignored while you type in a field. Backspace clears a shortcut.',
+    items: [
+      { key: 'keys.enabled', label: 'Enable keyboard shortcuts', type: 'bool', default: true },
+      { key: 'keys.cueNumbers', label: 'Number keys 1 to 9 take that cue', type: 'bool', default: true },
+      ...ACTIONS.map(([id, label, key]) => ({ key: 'keys.' + id, label, type: 'key', default: key })),
+    ],
+  },
+];
+
+export const ITEMS = new Map(SECTIONS.flatMap((s) => s.items.map((item) => [item.key, { ...item, section: s.id }])));
+
+export function defaults() {
+  return Object.fromEntries([...ITEMS.values()].map((item) => [item.key, item.default]));
+}
+
+const COLOR = /^#[0-9a-f]{6}$/i;
+const KEY = /^(Shift\+)?[A-Za-z][A-Za-z0-9]{0,24}$/;
+
+// Returns a clean value for one setting, or undefined when the input is unusable.
+export function coerce(key, value) {
+  const item = ITEMS.get(key);
+  if (!item) return undefined;
+  switch (item.type) {
+    case 'bool':
+      return typeof value === 'boolean' ? value : undefined;
+    case 'number':
+    case 'range': {
+      const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+      if (typeof n !== 'number' || !Number.isFinite(n)) return undefined;
+      return Math.min(item.max, Math.max(item.min, n));
+    }
+    case 'select':
+      return item.options.some(([v]) => v === String(value)) ? String(value) : undefined;
+    case 'color':
+      return typeof value === 'string' && COLOR.test(value) ? value.toLowerCase() : undefined;
+    case 'key':
+      return value === '' || (typeof value === 'string' && KEY.test(value)) ? value : undefined;
+    case 'display':
+    case 'hidden':
+      return typeof value === 'string' && value.length <= 160 ? value : undefined;
+    default:
+      return undefined;
+  }
+}
+
+export function sanitize(raw) {
+  const clean = defaults();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+  for (const [key, value] of Object.entries(raw)) {
+    const v = coerce(key, value);
+    if (v !== undefined) clean[key] = v;
+  }
+  return clean;
+}
+
+export function keyLabel(code) {
+  if (!code) return 'None';
+  const shift = code.startsWith('Shift+');
+  const base = shift ? code.slice(6) : code;
+  const names = {
+    Space: 'Space', Period: '.', Comma: ',', Slash: '/', Backslash: '\\', BracketLeft: '[',
+    BracketRight: ']', Equal: '=', Minus: '−', Semicolon: ';', Quote: "'", Backquote: '`',
+    ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Enter: 'Enter', Escape: 'Esc',
+  };
+  const label =
+    names[base] ||
+    (base.startsWith('Key') ? base.slice(3) : base.startsWith('Digit') ? base.slice(5) : base);
+  return (shift ? 'Shift ' : '') + label;
+}
+
+export function eventCode(e) {
+  return (e.shiftKey ? 'Shift+' : '') + e.code;
+}
+
+// Two actions sharing a key would both fire; report the clash so the page can refuse it.
+export function keyConflict(values, key, code) {
+  if (!code) return null;
+  for (const [id, label] of ACTIONS)
+    if ('keys.' + id !== key && values['keys.' + id] === code) return label;
+  if (values['keys.cueNumbers'] && /^Digit[1-9]$/.test(code)) return 'Take cue by number';
+  return null;
+}
+
+export function createSettings(storage = globalThis.localStorage) {
+  let values = defaults();
+  try {
+    const raw = storage?.getItem(SETTINGS_KEY);
+    if (raw) values = sanitize(JSON.parse(raw));
+  } catch {
+    /* Unreadable preferences fall back to defaults. */
+  }
+  const listeners = new Set();
+  let timer = 0,
+    pending = false;
+  function save() {
+    clearTimeout(timer);
+    pending = false;
+    try {
+      storage?.setItem(SETTINGS_KEY, JSON.stringify(values));
+    } catch {
+      /* Preferences are a convenience; the show keeps working without them. */
+    }
+  }
+  function emit(changed) {
+    for (const fn of listeners) fn(changed, values);
+  }
+  function set(key, value) {
+    const v = coerce(key, value);
+    if (v === undefined || values[key] === v) return values[key];
+    values = { ...values, [key]: v };
+    pending = true;
+    clearTimeout(timer);
+    timer = setTimeout(save, 200);
+    emit([key]);
+    return v;
+  }
+  function replace(next) {
+    const old = values;
+    values = sanitize(next);
+    save();
+    emit(Object.keys(values).filter((k) => old[k] !== values[k]));
+  }
+  return {
+    get: (key) => values[key],
+    // Live, read-only view for per-frame code; use set() to change a value.
+    values: () => values,
+    all: () => ({ ...values }),
+    set,
+    replace,
+    reset(section) {
+      if (!section) return replace({});
+      const next = { ...values };
+      for (const item of ITEMS.values()) if (item.section === section) next[item.key] = item.default;
+      replace(next);
+    },
+    // Writes a pending change now; never overwrites storage with unchanged values.
+    flush() {
+      if (pending) save();
+    },
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    // Takes on values another studio tab saved, without writing them back.
+    adopt(text) {
+      try {
+        const old = values;
+        values = sanitize(JSON.parse(text));
+        emit(Object.keys(values).filter((k) => old[k] !== values[k]));
+      } catch {
+        /* Ignore a partial or foreign write. */
+      }
+    },
+    exportJSON: () => JSON.stringify({ format: 'prism-stage-settings', version: 1, settings: values }, null, 2),
+    importJSON(text) {
+      const data = JSON.parse(text);
+      if (data?.format !== 'prism-stage-settings' || typeof data.settings !== 'object')
+        throw new Error('This is not a Prism Stage settings file.');
+      replace({ ...values, ...data.settings });
+    },
+  };
+}
+
+// Canvas filter string for the master look, or '' when no filter is needed.
+export function lookFilter(v) {
+  const parts = [];
+  const dim = v['look.dimmer'] * v['look.brightness'];
+  if (dim !== 1) parts.push('brightness(' + dim.toFixed(3) + ')');
+  if (v['look.contrast'] !== 1) parts.push('contrast(' + v['look.contrast'] + ')');
+  if (v['look.saturation'] !== 1) parts.push('saturate(' + v['look.saturation'] + ')');
+  if (v['look.hue']) parts.push('hue-rotate(' + v['look.hue'] + 'deg)');
+  if (v['look.grayscale']) parts.push('grayscale(1)');
+  if (v['look.invert']) parts.push('invert(1)');
+  if (v['look.blur']) parts.push('blur(' + v['look.blur'] + 'px)');
+  return parts.join(' ');
+}
+
+const BANDS = ['bass', 'mid', 'treble', 'level'];
+// Returns a function that scales an analysed audio frame in place. Spectrum and
+// waveform stay raw so presets that read them see the true input. Smoothing
+// advances once per distinct time value, however many readers sample a frame.
+export function createAudioShaper() {
+  const held = { bass: 0, mid: 0, treble: 0, level: 0 };
+  const shaped = { bass: 0, mid: 0, treble: 0, level: 0 };
+  let lastT = NaN;
+  return function shapeAudio(signal, v, t) {
+    const gain = v['audio.gain'],
+      gate = v['audio.gate'],
+      smooth = v['audio.smoothing'];
+    const weight = { bass: v['audio.bass'], mid: v['audio.mid'], treble: v['audio.treble'], level: 1 };
+    if (gain === 1 && !gate && !smooth && weight.bass === 1 && weight.mid === 1 && weight.treble === 1) {
+      lastT = NaN;
+      return signal;
+    }
+    const fresh = t !== lastT;
+    lastT = t;
+    for (const band of BANDS) {
+      if (fresh) {
+        const x = signal[band];
+        const g = x <= gate ? 0 : gate ? (x - gate) / (1 - gate) : x;
+        const target = Math.min(1, Math.max(0, g * gain * weight[band]));
+        held[band] = smooth ? held[band] * smooth + target * (1 - smooth) : target;
+        shaped[band] = held[band];
+      }
+      signal[band] = shaped[band];
+    }
+    return signal;
+  };
+}
+
+// Tap tempo: averages the gaps between recent taps; a long pause starts over.
+export function tapTempo(taps, now) {
+  const recent = taps.filter((t) => now - t < 2500).slice(-7);
+  recent.push(now);
+  if (recent.length < 2) return { taps: recent, bpm: null };
+  const gaps = recent.slice(1).map((t, i) => t - recent[i]);
+  const avg = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+  const bpm = Math.round((60000 / avg) * 10) / 10;
+  return { taps: recent, bpm: bpm >= 20 && bpm <= 300 ? bpm : null };
+}
