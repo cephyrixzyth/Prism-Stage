@@ -1,4 +1,4 @@
-export function createRecording({ getCanvas, input, download, name, notify }) {
+export function createRecording({ getCanvas, input, download, name, notify, getOptions = () => ({}) }) {
   const button = document.getElementById('record-program'),
     withAudio = document.getElementById('record-audio');
   const canvas = document.createElement('canvas'),
@@ -64,7 +64,8 @@ export function createRecording({ getCanvas, input, download, name, notify }) {
       canvas.height = frame.height;
       draw();
       title = name();
-      const stream = canvas.captureStream(30);
+      const { fps = 30, bitrate = 0 } = getOptions();
+      const stream = canvas.captureStream(fps);
       tracks = stream.getTracks();
       if (withAudio.checked) {
         const audio = input.recordTrack();
@@ -77,7 +78,10 @@ export function createRecording({ getCanvas, input, download, name, notify }) {
         'video/webm',
         'video/mp4',
       ].find((t) => MediaRecorder.isTypeSupported(t));
-      recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      const options = {};
+      if (type) options.mimeType = type;
+      if (bitrate > 0) options.videoBitsPerSecond = bitrate;
+      recorder = new MediaRecorder(stream, options);
       chunks = [];
       count = 0;
       recorder.ondataavailable = (e) => {

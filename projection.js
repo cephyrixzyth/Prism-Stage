@@ -424,6 +424,7 @@ export function createProjection({
   onStatus = () => {},
   onChange = () => {},
   isBlackout = () => false,
+  windowFeatures = () => 'popup,width=960,height=540',
 }) {
   container.innerHTML = markup();
   const root = container.querySelector('.mp-layout');
@@ -668,7 +669,7 @@ export function createProjection({
     }
     const url = new URL('output.html', import.meta.url);
     url.searchParams.set('output', String(i + 1));
-    const win = window.open(url.href, prefix + i, 'popup,width=960,height=540');
+    const win = window.open(url.href, prefix + i, windowFeatures());
     if (!win) {
       onStatus('Allow pop-ups for this studio, then open the output again.');
       return false;
