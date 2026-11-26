@@ -20,9 +20,20 @@ import { icon, mountIcons } from './icons.js';
 import { mountShowClock } from './show-clock.js';
 import { nextNavigation, startNavigation } from './cue-navigation.js';
 import { defaultNetworkSettings } from './network-stream.js';
+import { createAutosave } from './autosave.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
+const autosave = createAutosave(storageKey, {
+  describe(raw) {
+    try {
+      const name = JSON.parse(raw)?.name;
+      return typeof name === 'string' && name.trim() ? name.trim().slice(0, 72) : '';
+    } catch {
+      return '';
+    }
+  },
+});
 const blankCue = (scene, seconds = 20) => ({ scene, controls: { ...DEFAULTS }, seconds });
 const state = {
   assets: [],
@@ -59,7 +70,8 @@ let time = 0,
   showRevision = 0,
   saveTimer = 0,
   noticeTimer = 0,
-  storageWarning = false;
+  storageWarning = false,
+  savedElsewhereNoted = false;
 let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask;
 const showClock = mountShowClock({
   node: $,
@@ -106,22 +118,84 @@ function showObject() {
     network: { ...state.network },
   };
 }
-function persist() {
+// Writes only when this tab has its own edits, so an untouched or stale tab
+// never replaces newer work saved from another tab.
+function persist(options) {
   clearTimeout(saveTimer);
-  if (!projection) return;
+  if (!projection) return false;
   try {
-    localStorage.setItem(storageKey, JSON.stringify(showObject()));
+    const result = autosave.save(JSON.stringify(showObject()), options);
     storageWarning = false;
+    if (result === 'saved-kept') {
+      notify(
+        'Another tab had saved a different version of this show. It was kept: use Restore previous to switch back.',
+      );
+    }
+    if (result !== 'clean') {
+      savedElsewhereNoted = false;
+      syncRecovery();
+    }
+    return true;
   } catch {
     if (!storageWarning) {
       notify('Local storage is full or unavailable. Export the show to keep these changes.');
       storageWarning = true;
     }
+    return false;
   }
 }
 function changed() {
+  autosave.touch();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(persist, 350);
+}
+function syncRecovery() {
+  const button = $('recover'),
+    copy = autosave.recovery();
+  button.hidden = !copy;
+  if (!copy) return;
+  const when = copy.savedAt
+    ? new Date(copy.savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+    : '';
+  button.title =
+    'Restore ' +
+    (copy.name ? '\u201c' + copy.name + '\u201d' : 'the previous show') +
+    (when ? ', kept ' + when : '') +
+    '. The current show is kept in its place.';
+}
+// Opens a show from an example, a file, or the recovery copy. The saved show is
+// only replaced after the new one parses, and the displaced one is kept for recovery.
+async function openShow(raw, rev, { recovering = false } = {}) {
+  const previous = $('show-name').value.trim() || 'Studio session';
+  persist();
+  const show = await readShow(raw);
+  if (rev !== showRevision) return false;
+  const kept = autosave.keep(recovering ? 'restored' : 'replaced', { always: recovering });
+  if (
+    kept === 'failed' &&
+    !confirm(
+      'There is no room in browser storage to keep a recovery copy of \u201c' +
+        previous +
+        '\u201d. Replace it anyway? Choose Cancel, then Export show, to keep it.',
+    )
+  )
+    return false;
+  applyShow(show);
+  if (recovering && kept !== 'kept') autosave.discardRecovery();
+  autosave.touch();
+  const saved = persist({ force: true, edited: recovering });
+  syncRecovery();
+  notify(
+    (recovering ? 'Restored ' : 'Opened ') +
+      $('show-name').value +
+      '.' +
+      (!saved
+        ? ' It could not be saved in browser storage. Export the show to keep it.'
+        : kept === 'kept' && !recovering
+        ? ' \u201c' + previous + '\u201d was kept: use Restore previous to switch back.'
+        : ''),
+  );
+  return true;
 }
 function syncName() {
   $('show-name').style.width = Math.max(5, Math.min(30, $('show-name').value.length + 1)) + 'ch';
@@ -596,7 +670,11 @@ function navigate() {
 }
 async function restore(raw, rev) {
   const show = await readShow(raw);
-  if (rev !== showRevision) return;
+  if (rev !== showRevision) return false;
+  applyShow(show);
+  return true;
+}
+function applyShow(show) {
   const preset =
     show.factoryScenes.get(show.scene) || [...PRESETS, ...show.assets].find((p) => p.id === show.scene);
   const deck = create(preset, show.resolution, show.controls);
@@ -637,7 +715,6 @@ async function restore(raw, rev) {
   renderCues();
   outputSummary();
   navigate();
-  changed();
 }
 async function loadPreset(file, rev) {
   const ext = file.name.split('.').pop().toLowerCase();
@@ -858,8 +935,7 @@ function bind() {
     try {
       const response = await fetch('examples/' + encodeURIComponent(id) + '.prism.json');
       if (!response.ok) throw Error('The example show could not be loaded.');
-      await restore(await response.text(), rev);
-      if (rev === showRevision) notify('Opened ' + $('show-name').value + '.');
+      await openShow(await response.text(), rev);
     } catch (e) {
       if (rev === showRevision) notify(e.message);
     }
@@ -867,9 +943,18 @@ function bind() {
   $('open').onclick = () => $('show-file').click();
   bindFile($('show-file'), async (file, rev) => {
     if (file.size > MAX_SHOW) throw new Error('Maximum show file size is 8 MiB.');
-    await restore(await file.text(), rev);
-    if (rev === showRevision) notify('Opened ' + $('show-name').value + '.');
+    await openShow(await file.text(), rev);
   });
+  $('recover').onclick = async () => {
+    const copy = autosave.recovery();
+    if (!copy) return syncRecovery();
+    const rev = ++showRevision;
+    try {
+      await openShow(copy.raw, rev, { recovering: true });
+    } catch (e) {
+      if (rev === showRevision) notify('The previous show could not be opened. ' + e.message);
+    }
+  };
   $('audio-source').onchange = async () => {
     const next = $('audio-source').value;
     if (next === 'track') {
@@ -918,6 +1003,17 @@ function bind() {
     }
   });
   window.addEventListener('hashchange', navigate);
+  window.addEventListener('storage', (e) => {
+    if (e.key === null || e.key.startsWith(storageKey + ':')) syncRecovery();
+    if (
+      (e.key === null || e.key === storageKey + ':meta') &&
+      !savedElsewhereNoted &&
+      autosave.changedElsewhere()
+    ) {
+      savedElsewhereNoted = true;
+      notify('This show was saved from another tab. Reload to see those changes here.');
+    }
+  });
   window.addEventListener('pagehide', (e) => {
     if (!e.persisted) {
       persist();
@@ -982,7 +1078,7 @@ function animate(stamp) {
 async function start() {
   let stored = null;
   try {
-    stored = localStorage.getItem(storageKey);
+    stored = autosave.load();
   } catch {}
   editor = createEditor({ selected: () => sceneById(state.scene), take: commitAsset, download });
   workshop = createWorkshop({
@@ -1053,9 +1149,19 @@ async function start() {
     try {
       await restore(stored, ++showRevision);
     } catch (e) {
-      notify('Saved show could not be opened. ' + e.message);
+      // Keep the unreadable record: it is only replaced once there are real edits
+      // here, and then it moves to the recovery slot instead of being lost.
+      autosave.reject();
+      notify(
+        'Saved show could not be opened. ' +
+          e.message +
+          ' It is still stored, and is kept as the previous show if you start editing here.',
+      );
     }
   }
+  clearTimeout(saveTimer);
+  autosave.settle(JSON.stringify(showObject()));
+  syncRecovery();
   bind();
   requestAnimationFrame(animate);
 }
