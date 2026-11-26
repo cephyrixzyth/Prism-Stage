@@ -27,6 +27,7 @@ import { createSettings, createAudioShaper, SETTINGS_KEY } from './settings.js';
 import { createLocalStage } from './local-stage.js';
 import { mountSettingsPage } from './settings-page.js';
 import { createPerformance } from './performance.js';
+import { createTabPresence } from './tab-presence.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -57,6 +58,8 @@ const state = {
 const preview = $('program'),
   mixer = createMixer(preview);
 const settings = createSettings();
+const presence = createTabPresence();
+const PAGE_KEY = 'prism-stage.page';
 const signal = createInput($('audio-player'), () => {
   syncInput();
   notify('Audio input disconnected.');
@@ -699,6 +702,9 @@ function navigate() {
   let tab = location.hash.slice(1);
   if (!Object.hasOwn(names, tab)) tab = 'stage';
   settings.set('startup.lastPage', tab);
+  try {
+    sessionStorage.setItem(PAGE_KEY, tab);
+  } catch {}
   if (tab === 'settings') settingsPage?.visit();
   for (const key of Object.keys(names)) $(key + '-page').hidden = tab !== key;
   for (const a of document.querySelectorAll('a[data-page]')) {
@@ -1070,6 +1076,7 @@ function bind() {
       local?.dispose();
       perf?.dispose();
       settings.flush();
+      presence.stop();
     }
   });
 }
@@ -1255,10 +1262,18 @@ async function start() {
   });
   settingsPage = mountSettingsPage($('settings-page'), { settings, local, notify, download });
   if (!location.hash.slice(1)) {
+    // A reloaded tab returns to its own page. A new tab only reopens the last page
+    // when no other studio tab is open, so two tabs never land in the same draft.
+    let own = null;
+    try {
+      own = sessionStorage.getItem(PAGE_KEY);
+    } catch {}
     const page = settings.get('startup.page');
-    const target = page === 'remember' ? settings.get('startup.lastPage') : page;
+    const target =
+      own || (page === 'remember' ? (presence.others() ? 'stage' : settings.get('startup.lastPage')) : page);
     if (target && target !== 'stage') history.replaceState(null, '', '#' + target);
   }
+  presence.start();
   if (settings.get('startup.paused')) state.playing = false;
   if (settings.get('startup.blackout')) state.blackout = true;
   mountIcons();
