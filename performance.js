@@ -1,0 +1,843 @@
+// Performance panel: eight macro knobs, four LFOs, an A/B deck crossfader,
+// strobe with a photosensitive flash limiter, and MIDI / keyboard Learn for
+// any control in the studio that has an id.
+import { icon } from './icons.js';
+import { eventCode, ACTIONS } from './settings.js';
+import { decodeMidi } from './midi.js';
+import {
+  PERFORMANCE_KEY,
+  TARGETS,
+  TARGET,
+  SHAPES,
+  SYNCS,
+  sanitizePerformance,
+  modulation,
+  applyOffset,
+  macroValue,
+  strobeRate,
+  strobeLit,
+  createFlashGuard,
+  describeSource,
+} from './performance-model.js';
+
+const el = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+function range(id, min, max, step, label) {
+  const r = el('input');
+  Object.assign(r, { type: 'range', min, max, step, id });
+  r.setAttribute('aria-label', label);
+  return r;
+}
+function select(id, options, label) {
+  const s = el('select');
+  s.id = id;
+  s.setAttribute('aria-label', label);
+  for (const [v, l] of options) s.append(new Option(l, v));
+  return s;
+}
+function btn(id, label, html, cls = 'secondary') {
+  const b = el('button', cls);
+  b.type = 'button';
+  b.id = id;
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.innerHTML = html;
+  return b;
+}
+const paint = (input, fraction) => input.style.setProperty('--value', Math.round(fraction * 100) + '%');
+
+const LEARNABLE =
+  'input[type=range][id],input[type=checkbox][id],input[type=number][id],select[id],button[id]';
+const NOT_LEARNABLE = '#learn-toggle,#learn-clear,.st-key,.ls-help,.perf-mappings,[type=file]';
+
+export function createPerformance({
+  settings,
+  program,
+  host,
+  notify,
+  invalidate,
+  catalog,
+  makeDeck,
+  takeScene,
+  currentScene,
+  setControl,
+  sceneName,
+  storage = globalThis.localStorage,
+}) {
+  let store;
+  try {
+    store = sanitizePerformance(JSON.parse(storage?.getItem(PERFORMANCE_KEY) || 'null'));
+  } catch {
+    store = sanitizePerformance(null);
+  }
+  let saveTimer = 0;
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flush, 300);
+  }
+  function flush() {
+    clearTimeout(saveTimer);
+    try {
+      storage?.setItem(PERFORMANCE_KEY, JSON.stringify(store));
+    } catch {
+      /* Performance state is a convenience; playback continues without it. */
+    }
+  }
+  const disposers = [];
+  const on = (target, type, fn, opts) => {
+    target.addEventListener(type, fn, opts);
+    disposers.push(() => target.removeEventListener(type, fn, opts));
+  };
+
+  // ── Per-frame modulation ──────────────────────────────────────────────
+  let mods = new Map(),
+    merged = settings.values(),
+    controlMods = false,
+    settingMods = false;
+  const bpm = () => settings.values()['tempo.bpm'];
+  function tick(now) {
+    mods = modulation(store.lfos, now / 1000, bpm());
+    controlMods = settingMods = false;
+    for (const id of mods.keys()) {
+      if (id.startsWith('control.')) controlMods = true;
+      else if (!id.startsWith('perf.')) settingMods = true;
+    }
+    const base = settings.values();
+    if (settingMods) {
+      merged = { ...base };
+      for (const [id, offset] of mods)
+        if (!id.startsWith('control.') && !id.startsWith('perf.')) merged[id] = applyOffset(id, base[id], offset);
+    } else merged = base;
+    stepAuto(now);
+    if (mods.size || strobeOn || holding || autoXfade) invalidate();
+    if (now - meterAge > 60) {
+      meterAge = now;
+      drawMeters(now);
+    }
+  }
+  // Without settings modulation, read straight through so edits show immediately.
+  const values = () => (settingMods ? merged : settings.values());
+  function controls(base) {
+    if (!controlMods) return null;
+    const out = { ...base };
+    for (const [id, offset] of mods)
+      if (id.startsWith('control.')) {
+        const key = id.slice(8);
+        out[key] = applyOffset(id, base[key], offset);
+      }
+    return out;
+  }
+
+  // ── Panel ──────────────────────────────────────────────────────────────
+  const panel = el('section', 'panel perf-panel');
+  panel.id = 'perf-panel';
+  const title = el('div', 'panel-title');
+  const h2 = el('h2');
+  h2.innerHTML = icon('controls') + 'Performance';
+  const learnBtn = btn('learn-toggle', 'Learn: link any control to a MIDI knob, pad or key', 'Learn');
+  learnBtn.setAttribute('aria-pressed', 'false');
+  title.append(h2, learnBtn);
+  const grid = el('div', 'perf-grid');
+  panel.append(title, grid);
+  host.append(panel);
+
+  // Macros
+  const macroCard = el('div', 'perf-card perf-macros');
+  macroCard.append(el('h3', null, 'Macros'));
+  const knobs = el('div', 'perf-knobs');
+  const macroInputs = store.macros.map((m, i) => {
+    const box = el('label', 'perf-knob');
+    const r = range('macro-' + (i + 1), 0, 1, 0.005, m.name);
+    r.setAttribute('orient', 'vertical');
+    const name = el('span', null, m.name);
+    const out = el('output');
+    box.append(out, r, name);
+    knobs.append(box);
+    r.addEventListener('input', () => {
+      m.value = r.valueAsNumber;
+      applyMacro(m);
+      syncMacro(i);
+      save();
+    });
+    return { r, name, out, box };
+  });
+  const assign = el('details', 'perf-assign');
+  assign.append(el('summary', null, 'Assign macros'));
+  const assignBody = el('div', 'perf-assign-body');
+  assign.append(assignBody);
+  macroCard.append(knobs, assign);
+  grid.append(macroCard);
+  const targetOptions = [['', 'Nothing'], ...TARGETS.map(([id, label]) => [id, label])];
+  function renderAssign() {
+    const rows = store.macros.map((m, i) => {
+      const row = el('div', 'perf-assign-row');
+      const name = el('input');
+      Object.assign(name, { type: 'text', maxLength: 24, value: m.name, id: 'macro-' + (i + 1) + '-name' });
+      name.setAttribute('aria-label', 'Macro ' + (i + 1) + ' name');
+      name.onchange = () => {
+        m.name = name.value.trim() || 'Macro ' + (i + 1);
+        name.value = m.name;
+        syncMacro(i);
+        save();
+      };
+      row.append(name);
+      for (let t = 0; t < 2; t++) {
+        const slot = m.targets[t] || { target: '', lo: 0, hi: 1 };
+        const target = select('macro-' + (i + 1) + '-target-' + (t + 1), targetOptions, 'Macro ' + (i + 1) + ' target ' + (t + 1));
+        target.value = slot.target;
+        const lo = el('input'),
+          hi = el('input');
+        for (const [f, v, label] of [[lo, slot.lo, 'from'], [hi, slot.hi, 'to']]) {
+          Object.assign(f, { type: 'number', min: 0, max: 100, step: 1, value: Math.round(v * 100) });
+          f.setAttribute('aria-label', 'Macro ' + (i + 1) + ' target ' + (t + 1) + ' ' + label + ' percent');
+        }
+        const commit = () => {
+          const list = [...m.targets];
+          if (!target.value) list.splice(t, 1);
+          else
+            list[t] = {
+              target: target.value,
+              lo: Math.min(1, Math.max(0, (lo.valueAsNumber || 0) / 100)),
+              hi: Math.min(1, Math.max(0, (Number.isFinite(hi.valueAsNumber) ? hi.valueAsNumber : 100) / 100)),
+            };
+          m.targets = list.filter(Boolean);
+          save();
+          renderAssign();
+          syncMacro(i);
+        };
+        target.onchange = lo.onchange = hi.onchange = commit;
+        const group = el('span', 'perf-assign-target');
+        group.append(target, lo, el('span', null, '→'), hi, el('span', null, '%'));
+        row.append(group);
+        if (!m.targets[t]) break;
+      }
+      return row;
+    });
+    assignBody.replaceChildren(
+      el('p', 'perf-hint', 'Each macro can drive two targets. Set the range it sweeps as a percentage of the target.'),
+      ...rows,
+    );
+  }
+  function applyMacro(m) {
+    for (const t of m.targets) {
+      const value = macroValue(t, m.value);
+      if (t.target.startsWith('control.')) setControl(t.target.slice(8), value);
+      else if (t.target === 'perf.crossfader') setCrossfader(value);
+      else settings.set(t.target, value);
+    }
+  }
+  function syncMacro(i) {
+    const m = store.macros[i],
+      { r, name, out, box } = macroInputs[i];
+    r.value = m.value;
+    paint(r, m.value);
+    name.textContent = m.name;
+    r.setAttribute('aria-label', m.name);
+    out.textContent = Math.round(m.value * 100);
+    box.title = m.targets.length
+      ? m.name + ' → ' + m.targets.map((t) => TARGET.get(t.target).label).join(', ')
+      : m.name + ' (not assigned: open Assign macros)';
+    box.classList.toggle('unassigned', !m.targets.length);
+  }
+
+  // A/B decks
+  const abCard = el('div', 'perf-card perf-ab');
+  abCard.append(el('h3', null, 'A/B decks'));
+  const deckA = el('div', 'perf-deck');
+  const aName = el('strong');
+  deckA.append(el('span', null, 'A · live'), aName);
+  const deckB = el('div', 'perf-deck');
+  const bSelect = select('deck-b', [['', 'Choose a scene…']], 'Deck B scene');
+  deckB.append(el('span', null, 'B · cued'), bSelect);
+  const fader = range('crossfader', 0, 1, 0.005, 'A/B crossfader');
+  fader.className = 'perf-fader';
+  const abButtons = el('div', 'perf-row');
+  const autoBtn = btn('xfade-auto', 'Auto crossfade to the other deck', 'Auto');
+  const takeBtn = btn('xfade-take', 'Take deck B live and reset the fader', 'Take B');
+  const cueLive = btn('xfade-copy', 'Load the live scene into deck B', 'A → B');
+  abButtons.append(autoBtn, takeBtn, cueLive);
+  abCard.append(deckA, fader, deckB, abButtons);
+  grid.append(abCard);
+  function fillScenes() {
+    const keep = store.sceneB;
+    const list = catalog();
+    bSelect.replaceChildren(
+      new Option('Choose a scene…', ''),
+      ...list.map((s) => new Option(s.name + ' · ' + s.family, s.id)),
+    );
+    if (keep && !list.some((s) => s.id === keep)) bSelect.append(new Option(sceneName(keep) || keep, keep));
+    bSelect.value = keep;
+  }
+  on(bSelect, 'focus', fillScenes);
+  on(bSelect, 'pointerdown', fillScenes);
+  on(bSelect, 'change', () => {
+    store.sceneB = bSelect.value;
+    disposeB();
+    save();
+    invalidate();
+  });
+  on(fader, 'input', () => {
+    autoXfade = null;
+    setCrossfader(fader.valueAsNumber);
+  });
+  on(autoBtn, 'click', () => {
+    if (!store.sceneB) return notify('Choose a scene for deck B first.');
+    const from = store.crossfader;
+    autoXfade = { from, to: from < 0.5 ? 1 : 0, start: performance.now(), seconds: settings.get('xfade.seconds') };
+  });
+  on(takeBtn, 'click', takeB);
+  on(cueLive, 'click', () => {
+    store.sceneB = currentScene();
+    fillScenes();
+    disposeB();
+    save();
+  });
+  let bDeck = null,
+    bIdle = 0,
+    autoXfade = null,
+    warnedB = false;
+  function setCrossfader(x) {
+    store.crossfader = Math.min(1, Math.max(0, x));
+    if (store.crossfader > 0 && !store.sceneB && !warnedB) {
+      warnedB = true;
+      notify('Choose a scene for deck B to crossfade into.');
+    }
+    syncAB();
+    save();
+    invalidate();
+  }
+  function stepAuto(now) {
+    if (!autoXfade) return;
+    const p = autoXfade.seconds ? Math.min(1, (now - autoXfade.start) / (autoXfade.seconds * 1000)) : 1;
+    store.crossfader = autoXfade.from + (autoXfade.to - autoXfade.from) * p;
+    syncAB();
+    if (p >= 1) {
+      autoXfade = null;
+      save();
+    }
+  }
+  function takeB() {
+    if (!store.sceneB) return notify('Choose a scene for deck B first.');
+    const next = store.sceneB,
+      previous = currentScene();
+    try {
+      takeScene(next);
+    } catch (e) {
+      return notify(e.message);
+    }
+    store.sceneB = previous;
+    autoXfade = null;
+    disposeB();
+    fillScenes();
+    setCrossfader(0);
+  }
+  function disposeB() {
+    bDeck?.dispose();
+    bDeck = null;
+  }
+  function syncAB() {
+    fader.value = store.crossfader;
+    paint(fader, store.crossfader);
+    const name = sceneName(currentScene());
+    if (aName.textContent !== name) aName.textContent = name;
+    autoBtn.setAttribute('aria-pressed', String(!!autoXfade));
+  }
+  // Draws deck B over the program at the crossfader level (plus any LFO on it).
+  function compositeB(time, audio, frozen, now) {
+    const x = applyOffset('perf.crossfader', store.crossfader, mods.get('perf.crossfader') || 0);
+    if (x <= 0 || !store.sceneB) {
+      if (bDeck && now - bIdle > 3000) disposeB();
+      return;
+    }
+    bIdle = now;
+    if (bDeck && (bDeck.canvas.width !== program.width || bDeck.canvas.height !== program.height)) disposeB();
+    if (!bDeck) {
+      try {
+        bDeck = makeDeck(store.sceneB);
+      } catch (e) {
+        store.sceneB = '';
+        fillScenes();
+        notify('Deck B could not load that scene. ' + e.message);
+        return;
+      }
+    }
+    if (!frozen) bDeck.render(time, audio);
+    const ctx = program.getContext('2d');
+    ctx.save();
+    ctx.globalAlpha = x;
+    ctx.drawImage(bDeck.canvas, 0, 0, program.width, program.height);
+    ctx.restore();
+  }
+
+  // LFOs
+  const lfoCard = el('div', 'perf-card perf-lfos');
+  lfoCard.append(el('h3', null, 'LFOs'));
+  const lfoRows = store.lfos.map((lfo, i) => {
+    const n = i + 1;
+    const row = el('div', 'perf-lfo');
+    const enable = el('input');
+    Object.assign(enable, { type: 'checkbox', id: 'lfo-' + n + '-on', checked: lfo.on });
+    enable.setAttribute('aria-label', 'LFO ' + n + ' on');
+    const target = select('lfo-' + n + '-target', TARGETS.map(([id, label]) => [id, label]), 'LFO ' + n + ' target');
+    const shape = select('lfo-' + n + '-shape', SHAPES, 'LFO ' + n + ' shape');
+    const sync = select('lfo-' + n + '-sync', SYNCS, 'LFO ' + n + ' timing');
+    const rate = range('lfo-' + n + '-rate', 0.01, 4, 0.01, 'LFO ' + n + ' rate in hertz');
+    const depth = range('lfo-' + n + '-depth', 0, 1, 0.01, 'LFO ' + n + ' depth');
+    const meter = el('canvas', 'perf-lfo-meter');
+    meter.width = 48;
+    meter.height = 16;
+    const rateOut = el('output');
+    const head = el('div', 'perf-row');
+    head.append(enable, el('span', 'perf-lfo-name', 'LFO ' + n), target, meter);
+    const body = el('div', 'perf-row perf-lfo-body');
+    body.append(shape, sync, el('span', null, 'Rate'), rate, rateOut, el('span', null, 'Depth'), depth);
+    row.append(head, body);
+    lfoCard.append(row);
+    const commit = () => {
+      Object.assign(lfo, {
+        on: enable.checked,
+        target: target.value,
+        shape: shape.value,
+        sync: sync.value,
+        rate: rate.valueAsNumber,
+        depth: depth.valueAsNumber,
+      });
+      syncLfo(i);
+      save();
+      invalidate();
+    };
+    for (const c of [enable, target, shape, sync]) c.addEventListener('change', commit);
+    for (const c of [rate, depth]) c.addEventListener('input', commit);
+    return { enable, target, shape, sync, rate, depth, rateOut, meter, row };
+  });
+  grid.append(lfoCard);
+  function syncLfo(i) {
+    const lfo = store.lfos[i],
+      r = lfoRows[i];
+    r.enable.checked = lfo.on;
+    r.target.value = lfo.target;
+    r.shape.value = lfo.shape;
+    r.sync.value = lfo.sync;
+    r.rate.value = lfo.rate;
+    r.depth.value = lfo.depth;
+    paint(r.rate, lfo.rate / 4);
+    paint(r.depth, lfo.depth);
+    r.rate.disabled = lfo.sync !== '0';
+    r.rateOut.textContent = lfo.sync === '0' ? lfo.rate.toFixed(2) + ' Hz' : 'synced';
+    r.row.classList.toggle('active', lfo.on);
+  }
+  let meterAge = 0;
+  function drawMeters(now) {
+    store.lfos.forEach((lfo, i) => {
+      const ctx = lfoRows[i].meter.getContext('2d');
+      ctx.clearRect(0, 0, 48, 16);
+      if (!lfo.on) return;
+      const t = TARGET.get(lfo.target);
+      const offset = mods.get(lfo.target) || 0;
+      const x = 24 + (offset / ((t.max - t.min) / 2 || 1)) * 22;
+      ctx.fillStyle = '#41473e';
+      ctx.fillRect(2, 7, 44, 2);
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#e8ba7c';
+      ctx.fillRect(Math.round(x) - 2, 3, 4, 10);
+    });
+  }
+
+  // Strobe
+  const strobeCard = el('div', 'perf-card perf-strobe');
+  strobeCard.append(el('h3', null, 'Strobe'));
+  const strobeBtn = btn('strobe-toggle', 'Strobe on or off', 'Strobe');
+  const holdBtn = btn('strobe-hold', 'Strobe while held', 'Hold');
+  holdBtn.dataset.momentary = 'true';
+  const strobeRateInput = range('strobe-rate', 0.5, 20, 0.5, 'Strobe rate');
+  const rateOut = el('output');
+  const style = select('strobe-style', [['white', 'White'], ['black', 'Black gaps'], ['color', 'Colour'], ['invert', 'Invert']], 'Strobe style');
+  const limiter = el('p', 'perf-hint');
+  const row1 = el('div', 'perf-row');
+  row1.append(strobeBtn, holdBtn, style);
+  const row2 = el('div', 'perf-row');
+  row2.append(el('span', null, 'Rate'), strobeRateInput, rateOut);
+  strobeCard.append(row1, row2, limiter);
+  grid.append(strobeCard);
+  let strobeOn = false,
+    holding = false;
+  on(strobeBtn, 'click', () => setStrobe(!strobeOn));
+  const hold = (down) => {
+    holding = down;
+    syncStrobe();
+    invalidate();
+  };
+  on(holdBtn, 'pointerdown', (e) => {
+    if (document.documentElement.classList.contains('learning')) return;
+    holdBtn.setPointerCapture?.(e.pointerId);
+    hold(true);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) on(holdBtn, type, () => hold(false));
+  on(holdBtn, 'keydown', (e) => {
+    if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) hold(true);
+  });
+  on(holdBtn, 'keyup', () => hold(false));
+  on(strobeRateInput, 'input', () => settings.set('strobe.rate', strobeRateInput.valueAsNumber));
+  on(style, 'change', () => settings.set('strobe.mode', style.value));
+  function setStrobe(value) {
+    strobeOn = value;
+    syncStrobe();
+    invalidate();
+  }
+  function syncStrobe() {
+    const v = settings.values();
+    strobeBtn.setAttribute('aria-pressed', String(strobeOn));
+    holdBtn.setAttribute('aria-pressed', String(holding));
+    strobeRateInput.value = v['strobe.rate'];
+    paint(strobeRateInput, (v['strobe.rate'] - 0.5) / 19.5);
+    style.value = v['strobe.mode'];
+    const hz = strobeRate(v, v['tempo.bpm']);
+    rateOut.textContent = (Math.round(hz * 10) / 10) + ' Hz';
+    limiter.textContent = v['safety.limiter']
+      ? 'Flash limiter on · at most ' + v['safety.maxFlashes'] + ' flashes per second.'
+      : 'Flash limiter is off. Fast strobes can trigger seizures in people with photosensitive epilepsy.';
+    limiter.classList.toggle('warn', !v['safety.limiter']);
+  }
+  function strobe(now) {
+    if (!strobeOn && !holding) return;
+    const v = values();
+    if (!strobeLit(now / 1000, strobeRate(v, v['tempo.bpm']), v['strobe.duty'])) return;
+    const ctx = program.getContext('2d');
+    ctx.save();
+    const mode = v['strobe.mode'];
+    if (mode === 'invert') {
+      ctx.globalCompositeOperation = 'difference';
+      ctx.fillStyle = '#fff';
+    } else ctx.fillStyle = mode === 'black' ? '#000' : mode === 'color' ? v['strobe.color'] : '#fff';
+    ctx.fillRect(0, 0, program.width, program.height);
+    ctx.restore();
+  }
+
+  // Flash limiter: samples the finished frame and blends toward the last shown
+  // frame when a brightness swing would exceed the allowed flash rate.
+  const guard = createFlashGuard();
+  const probe = document.createElement('canvas');
+  probe.width = 32;
+  probe.height = 18;
+  // GPU canvas: the browser scales on the GPU and reads back only 32 × 18 pixels.
+  const probeCtx = probe.getContext('2d');
+  const held = document.createElement('canvas');
+  const heldCtx = held.getContext('2d', { alpha: false });
+  let limited = 0;
+  function luminance() {
+    probeCtx.drawImage(program, 0, 0, 32, 18);
+    const d = probeCtx.getImageData(0, 0, 32, 18).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    return sum / (255 * (d.length / 4));
+  }
+  function limit(black, now) {
+    const v = values();
+    if (!v['safety.limiter']) return;
+    const { width, height } = program;
+    if (held.width !== width || held.height !== height) {
+      held.width = width;
+      held.height = height;
+      guard.reset();
+    }
+    const k = guard.check(black ? 0 : luminance(), now, {
+      maxFlashes: v['safety.maxFlashes'],
+      threshold: v['safety.threshold'],
+    });
+    const ctx = program.getContext('2d');
+    if (k < 1) {
+      ctx.save();
+      ctx.globalAlpha = 1 - k;
+      ctx.drawImage(held, 0, 0);
+      ctx.restore();
+      if (now - limited > 4000) {
+        limited = now;
+        limitNote.hidden = false;
+        setTimeout(() => (limitNote.hidden = true), 2500);
+      }
+    }
+    heldCtx.drawImage(program, 0, 0);
+  }
+  const limitNote = el('p', 'perf-hint perf-limiting', 'Flash limiter is softening rapid flashes.');
+  limitNote.hidden = true;
+  strobeCard.append(limitNote);
+
+  // ── Learn ──────────────────────────────────────────────────────────────
+  const mapCard = el('div', 'perf-card perf-mappings');
+  const mapHead = el('div', 'perf-row');
+  mapHead.append(el('h3', null, 'Mappings'));
+  const clearBtn = btn('learn-clear', 'Remove every Learn mapping', 'Clear all', 'text-button');
+  mapHead.append(clearBtn);
+  const mapList = el('ul');
+  const mapHint = el(
+    'p',
+    'perf-hint',
+    'Press Learn, click any button, slider, switch or menu in the studio (including Settings), then move a MIDI control or press a key. Press Learn again or Esc to finish.',
+  );
+  mapCard.append(mapHead, mapHint, mapList);
+  grid.append(mapCard);
+  let learning = false,
+    pending = null,
+    midi = null;
+  const ccDown = new Map();
+  const momentary = new Map([['strobe-hold', hold]]);
+  function labelFor(target) {
+    const node = document.getElementById(target);
+    if (!node) return target + ' (not on this page)';
+    const text =
+      node.getAttribute('aria-label') ||
+      node.labels?.[0]?.textContent ||
+      node.title ||
+      node.textContent ||
+      target;
+    return text.replace(/\s+/g, ' ').trim().slice(0, 48);
+  }
+  function renderMappings() {
+    mapList.replaceChildren(
+      ...store.bindings.map((b) => {
+        const li = el('li');
+        const remove = el('button', 'icon-button');
+        remove.type = 'button';
+        remove.innerHTML = icon('trash');
+        remove.title = remove.ariaLabel = 'Remove mapping';
+        remove.onclick = () => {
+          store.bindings = store.bindings.filter((x) => x !== b);
+          save();
+          renderMappings();
+        };
+        li.append(el('code', null, describeSource(b.source)), el('span', null, labelFor(b.target)), remove);
+        return li;
+      }),
+    );
+    mapCard.classList.toggle('empty', !store.bindings.length);
+  }
+  on(clearBtn, 'click', () => {
+    store.bindings = [];
+    save();
+    renderMappings();
+  });
+  function setLearning(value) {
+    learning = value;
+    document.documentElement.classList.toggle('learning', value);
+    learnBtn.setAttribute('aria-pressed', String(value));
+    learnBtn.textContent = value ? 'Done' : 'Learn';
+    setPending(null);
+    if (value) {
+      connectMidi(true);
+      notify('Learn: click a control, then move a MIDI knob or press a key.');
+    }
+  }
+  function setPending(node) {
+    pending?.classList.remove('learn-pending');
+    pending = node;
+    node?.classList.add('learn-pending');
+  }
+  on(learnBtn, 'click', () => setLearning(!learning));
+  const learnable = (node) => {
+    const hit = node?.closest?.(LEARNABLE);
+    return hit && !hit.closest(NOT_LEARNABLE) ? hit : null;
+  };
+  const block = (e) => {
+    if (!learning) return;
+    const hit = learnable(e.target);
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === 'pointerdown') setPending(hit);
+  };
+  for (const type of ['pointerdown', 'mousedown', 'click']) on(document, type, block, true);
+  function bind(source) {
+    if (!pending) return;
+    const target = pending.id;
+    store.bindings = store.bindings.filter((b) => b.source !== source);
+    store.bindings.push({ source, target });
+    save();
+    renderMappings();
+    let extra = '';
+    if (source.startsWith('key:')) {
+      const code = source.slice(4);
+      const clash = ACTIONS.find(([id]) => settings.get('keys.' + id) === code);
+      if (clash) extra = ' It now replaces the “' + clash[1] + '” shortcut.';
+    }
+    notify(describeSource(source) + ' → ' + labelFor(target) + '.' + extra);
+    setPending(null);
+  }
+  function emit(node) {
+    node.dispatchEvent(new Event('input', { bubbles: true }));
+    node.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  // m: { kind: 'cc' | 'note' | 'key', value 0..127, pressed, rising }
+  function drive(node, m) {
+    if (node.disabled) return;
+    const hold = momentary.get(node.id);
+    if (hold) {
+      if (m.kind !== 'cc' || m.rising || !m.pressed) hold(m.pressed);
+      return;
+    }
+    if (node.tagName === 'BUTTON') {
+      if (m.kind === 'cc' ? m.rising : m.pressed) node.click();
+      return;
+    }
+    if (node.tagName === 'SELECT') {
+      const n = node.options.length;
+      if (!n) return;
+      if (m.kind === 'cc') node.selectedIndex = Math.round((m.value / 127) * (n - 1));
+      else if (m.pressed) node.selectedIndex = (node.selectedIndex + 1) % n;
+      else return;
+      emit(node);
+      return;
+    }
+    if (node.type === 'checkbox') {
+      if (m.kind === 'cc') {
+        if (node.checked !== m.pressed) node.click();
+      } else if (m.pressed) node.click();
+      return;
+    }
+    const min = Number(node.min || 0),
+      max = Number(node.max || 1);
+    let value;
+    if (m.kind === 'cc') value = min + ((max - min) * m.value) / 127;
+    else if (!m.pressed) return;
+    else if (m.kind === 'note') value = Number(node.value) >= max ? min : max;
+    else {
+      value = Number(node.value) + (max - min) / 10;
+      if (value > max + 1e-9) value = min;
+    }
+    node.value = value;
+    emit(node);
+  }
+  function dispatch(source, m) {
+    let hit = false;
+    for (const b of store.bindings) {
+      if (b.source !== source) continue;
+      const node = document.getElementById(b.target);
+      if (node) {
+        drive(node, m);
+        hit = true;
+      }
+    }
+    return hit;
+  }
+  function onMidi(event) {
+    const m = decodeMidi(event.data && [...event.data]);
+    if (!m || m.kind === 'reset') return;
+    const source = m.kind + ':' + m.channel + ':' + m.address;
+    if (learning && pending) {
+      if (m.kind === 'note' && !m.pressed) return;
+      return bind(source);
+    }
+    if (m.kind === 'cc') {
+      const was = ccDown.get(source) || false;
+      ccDown.set(source, m.pressed);
+      m.rising = m.pressed && !was;
+    }
+    dispatch(source, m);
+  }
+  async function connectMidi(prompt) {
+    if (midi || typeof navigator.requestMIDIAccess !== 'function') return;
+    try {
+      if (!prompt) {
+        const state = await navigator.permissions?.query({ name: 'midi' });
+        if (state?.state !== 'granted') return;
+      }
+      midi = await navigator.requestMIDIAccess();
+      const attach = () => {
+        for (const input of midi.inputs.values()) input.addEventListener('midimessage', onMidi);
+      };
+      attach();
+      midi.addEventListener('statechange', attach);
+    } catch {
+      if (prompt) notify('MIDI is unavailable, so Learn will use keys only.');
+    }
+  }
+  const typing = (t) => t?.closest?.('input:not([type=range]):not([type=checkbox]),select,textarea,[contenteditable]:not([contenteditable="false"])');
+  const keysDown = new Set();
+  on(
+    window,
+    'keydown',
+    (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (learning) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          return setLearning(false);
+        }
+        if (!pending || ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        return bind('key:' + eventCode(e));
+      }
+      if (e.repeat || typing(e.target)) return;
+      const code = eventCode(e);
+      const source = 'key:' + code;
+      if (!store.bindings.some((b) => b.source === source)) return;
+      e.preventDefault();
+      keysDown.add(e.code);
+      dispatch(source, { kind: 'key', value: 127, pressed: true });
+    },
+    true,
+  );
+  on(
+    window,
+    'keyup',
+    (e) => {
+      if (!keysDown.delete(e.code)) return;
+      for (const source of ['key:' + e.code, 'key:Shift+' + e.code])
+        for (const b of store.bindings)
+          if (b.source === source && momentary.has(b.target)) momentary.get(b.target)(false);
+    },
+    true,
+  );
+  if (store.bindings.some((b) => !b.source.startsWith('key:'))) connectMidi(false);
+
+  function sync() {
+    store.macros.forEach((_, i) => syncMacro(i));
+    store.lfos.forEach((_, i) => syncLfo(i));
+    syncAB();
+    syncStrobe();
+  }
+  disposers.push(
+    settings.subscribe((keys) => {
+      if (keys.some((k) => k.startsWith('strobe.') || k.startsWith('safety.') || k === 'tempo.bpm')) syncStrobe();
+    }),
+  );
+  renderAssign();
+  fillScenes();
+  renderMappings();
+  sync();
+
+  return {
+    values,
+    controls,
+    tick,
+    // After the program composite and before the master look.
+    composite(time, audio, black, frozen, now) {
+      if (black) return;
+      compositeB(time, audio, frozen, now);
+      strobe(now);
+    },
+    // After the master look: the last step before the frame leaves the studio.
+    limit,
+    sync: syncAB,
+    handlers: {
+      strobe: () => setStrobe(!strobeOn),
+      xfadeAuto: () => autoBtn.click(),
+      swapAB: takeB,
+      learn: () => setLearning(!learning),
+    },
+    get learning() {
+      return learning;
+    },
+    dispose() {
+      flush();
+      disposeB();
+      midi?.inputs.forEach((input) => input.removeEventListener('midimessage', onMidi));
+      for (const d of disposers) d();
+      panel.remove();
+    },
+  };
+}

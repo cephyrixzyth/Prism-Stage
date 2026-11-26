@@ -5,11 +5,32 @@ const index = Number(new URL(location.href).searchParams.get('output'));
 if (Number.isInteger(index) && index >= 1 && index <= 16)
   label.textContent = 'Output ' + String(index).padStart(2, '0');
 document.title = label.textContent + ' · Prism Stage';
+// Window preferences come from the studio's Settings page on this computer.
+const prefs = { hud: 2.6, hideCursor: true, clickFullscreen: false, background: '#000000' };
+function readPrefs() {
+  let raw = {};
+  try {
+    raw = JSON.parse(localStorage.getItem('prism-stage.settings.v1') || '{}') || {};
+  } catch {
+    /* Defaults apply. */
+  }
+  const num = raw['output.hudSeconds'];
+  prefs.hud = Number.isFinite(num) ? Math.min(60, Math.max(0.5, num)) : 2.6;
+  prefs.hideCursor = raw['output.hideCursor'] !== false;
+  prefs.clickFullscreen = raw['output.clickFullscreen'] === true;
+  prefs.background = /^#[0-9a-f]{6}$/i.test(raw['output.background'] || '') ? raw['output.background'] : '#000000';
+  document.body.classList.toggle('keep-cursor', !prefs.hideCursor);
+  document.documentElement.style.background = document.body.style.background = prefs.background;
+}
+readPrefs();
+window.addEventListener('storage', (e) => {
+  if (e.key === 'prism-stage.settings.v1') readPrefs();
+});
 let timer;
 function showControls() {
   clearTimeout(timer);
   document.body.classList.remove('idle');
-  timer = setTimeout(() => document.body.classList.add('idle'), 2600);
+  timer = setTimeout(() => document.body.classList.add('idle'), prefs.hud * 1000);
 }
 async function fullscreen() {
   try {
@@ -22,6 +43,9 @@ async function fullscreen() {
 }
 full.addEventListener('click', fullscreen);
 document.querySelector('canvas').addEventListener('dblclick', fullscreen);
+document.querySelector('canvas').addEventListener('click', () => {
+  if (prefs.clickFullscreen && !document.fullscreenElement) fullscreen();
+});
 window.addEventListener('pointermove', showControls);
 window.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'f') {

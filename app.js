@@ -23,6 +23,10 @@ import { defaultNetworkSettings } from './network-stream.js';
 import { addClipReferences, scheduleClipGarbageCollection } from './media-assets.js';
 import { onFrameRequest } from './frame-request.js';
 import { createAutosave } from './autosave.js';
+import { createSettings, createAudioShaper, SETTINGS_KEY } from './settings.js';
+import { createLocalStage } from './local-stage.js';
+import { mountSettingsPage } from './settings-page.js';
+import { createPerformance } from './performance.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -52,10 +56,15 @@ const state = {
 };
 const preview = $('program'),
   mixer = createMixer(preview);
+const settings = createSettings();
 const signal = createInput($('audio-player'), () => {
   syncInput();
   notify('Audio input disconnected.');
 });
+// Sensitivity, gate and band weights from Settings apply to every consumer of the input.
+const rawSample = signal.sample,
+  shapeAudio = createAudioShaper();
+signal.sample = (t) => shapeAudio(rawSample(t), perf ? perf.values() : settings.values(), t);
 const catalog = () => [...PRESETS, ...state.assets];
 let factoryScenes = new Map();
 const sceneById = (id) => factoryScenes.get(id) || catalog().find((item) => item.id === id);
@@ -74,7 +83,8 @@ let time = 0,
   noticeTimer = 0,
   storageWarning = false,
   savedElsewhereNoted = false;
-let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask;
+let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask, local, settingsPage, perf;
+let modulated = false;
 // Media that finishes loading or seeking while paused needs one more program frame.
 onFrameRequest(() => {
   dirty = true;
@@ -105,7 +115,7 @@ function notify(message) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => {
     el.hidden = true;
-  }, 5200);
+  }, settings.get('ui.noticeSeconds') * 1000);
 }
 function showObject() {
   return {
@@ -228,6 +238,7 @@ projection = createProjection({
   getFrame: () => preview,
   isBlackout: () => state.blackout,
   onStatus: notify,
+  windowFeatures: () => local?.windowFeatures() || 'popup,width=960,height=540',
   onChange: () => {
     outputSummary();
     changed();
@@ -292,6 +303,7 @@ function selectScene(scene, controls = DEFAULTS, fade = state.fade) {
   highlight();
   editor?.refresh();
   workshop?.refresh();
+  perf?.sync();
   changed();
 }
 function stopSequence() {
@@ -598,13 +610,39 @@ function syncPlay() {
 function togglePlay() {
   state.playing = !state.playing;
   syncPlay();
+  local?.sync();
 }
 function blackout() {
   state.blackout = !state.blackout;
   mixer.display(state.blackout);
+  // Redraw on the next frame so the master look applies even while paused.
+  dirty = true;
   projection.renderFrame();
   remote?.renderFrame();
   syncPlay();
+  local?.sync();
+}
+function setControl(name, value) {
+  if (!Object.hasOwn(DEFAULTS, name)) return;
+  state.controls[name] = Math.min(1, Math.max(0, value));
+  mixer.active.controls = { ...state.controls };
+  dirty = true;
+  syncParameters();
+  changed();
+}
+function cueAction(direction, fade) {
+  if (!state.cues.length) return notify('Add cues in the Cue list first.');
+  if (!state.playing) togglePlay();
+  stepCue(direction, fade);
+}
+// Steps through the scene library in gallery order, wrapping at either end.
+function stepScene(direction, fade = state.fade) {
+  const all = catalog();
+  if (!all.length) return;
+  const at = all.findIndex((p) => p.id === state.scene);
+  const next = all[(at < 0 ? 0 : at + direction + all.length) % all.length];
+  selectScene(next, DEFAULTS, fade);
+  stopSequence();
 }
 function syncInput() {
   $('audio-source').value = signal.mode;
@@ -656,9 +694,12 @@ function navigate() {
     stage: ['Live stage', 'Shape a scene and send it to your displays.'],
     cues: ['Cue list', 'Sequence scenes, set hold times, and run a continuous show.'],
     mapping: ['Projection', 'Map the program canvas to your installation.'],
+    settings: ['Settings', 'Preferences for this computer: presenting, outputs, look, audio, keys and more.'],
   };
   let tab = location.hash.slice(1);
   if (!Object.hasOwn(names, tab)) tab = 'stage';
+  settings.set('startup.lastPage', tab);
+  if (tab === 'settings') settingsPage?.visit();
   for (const key of Object.keys(names)) $(key + '-page').hidden = tab !== key;
   for (const a of document.querySelectorAll('a[data-page]')) {
     a.classList.toggle('active', a.dataset.page === tab);
@@ -720,6 +761,7 @@ function applyShow(show) {
   renderGallery();
   renderCues();
   outputSummary();
+  perf?.sync();
   navigate();
 }
 async function loadPreset(file, rev) {
@@ -858,10 +900,20 @@ function bind() {
     syncParameters();
     changed();
   };
-  $('still').onclick = () =>
-    preview.toBlob((b) => {
-      if (b) download(b, filename() + ' - ' + clockString(time).replace(/:/g, '-') + '.png');
-    }, 'image/png');
+  $('still').onclick = () => {
+    const format = settings.get('capture.stillFormat');
+    preview.toBlob(
+      (b) => {
+        if (b)
+          download(
+            b,
+            filename() + ' - ' + clockString(time).replace(/:/g, '-') + '.' + (format === 'jpeg' ? 'jpg' : format),
+          );
+      },
+      'image/' + format,
+      settings.get('capture.stillQuality'),
+    );
+  };
   $('search').oninput = renderGallery;
   $('family').onchange = renderGallery;
   $('resolution').onchange = () => {
@@ -991,23 +1043,7 @@ function bind() {
     syncInput();
     dirty = true;
   };
-  window.addEventListener('keydown', (e) => {
-    if (
-      e.repeat ||
-      e.altKey ||
-      e.ctrlKey ||
-      e.metaKey ||
-      e.shiftKey ||
-      e.target.closest('input,select,textarea,button,a,[contenteditable]')
-    )
-      return;
-    if (e.code === 'Space') {
-      e.preventDefault();
-      togglePlay();
-    } else if (e.code === 'KeyB') {
-      blackout();
-    }
-  });
+  // Keyboard shortcuts are configurable and handled in local-stage.js.
   window.addEventListener('hashchange', navigate);
   window.addEventListener('storage', (e) => {
     if (e.key === null || e.key.startsWith(storageKey + ':')) syncRecovery();
@@ -1019,6 +1055,7 @@ function bind() {
       savedElsewhereNoted = true;
       notify('This show was saved from another tab. Reload to see those changes here.');
     }
+    if (e.key === SETTINGS_KEY && e.newValue) settings.adopt(e.newValue);
   });
   window.addEventListener('pagehide', (e) => {
     if (!e.persisted) {
@@ -1030,6 +1067,9 @@ function bind() {
       recording?.dispose();
       presetBrowser?.dispose();
       midi?.dispose();
+      local?.dispose();
+      perf?.dispose();
+      settings.flush();
     }
   });
 }
@@ -1042,13 +1082,16 @@ function animate(stamp) {
   last = stamp;
   // A hidden/throttled control window resumes the active cue instead of skipping the show.
   const dt = state.playing ? Math.min(document.hidden ? 0.25 : 5, rawDelta) : 0;
-  time += dt;
+  // Speed changes how fast visuals evolve; cue hold times and crossfades stay in real seconds.
+  perf.tick(stamp);
+  time += dt * local.speed();
   meterAge += rawDelta;
   frameAge += rawDelta;
   frameCount++;
   if (frameAge >= 1) {
     outputSummary();
-    $('fps').textContent = state.playing ? Math.round(frameCount / frameAge) + ' fps' : '';
+    $('fps').textContent =
+      state.playing && settings.get('ui.showFps') ? Math.round(frameCount / frameAge) + ' fps' : '';
     frameAge = 0;
     frameCount = 0;
   }
@@ -1058,10 +1101,25 @@ function animate(stamp) {
       if (cueElapsed >= state.cues[cueIndex].seconds) stepCue(1);
     }
     const a = signal.sample(time);
-    if (state.playing || dirty) {
-      mixer.render(time, dt, a, state.blackout);
+    if ((state.playing || dirty) && local.shouldRender(stamp)) {
+      // Freeze holds the last composite; blackout and the master look still apply to it.
+      // LFOs modulate the live deck's controls without changing the saved values.
+      const live = perf.controls(state.controls);
+      if (live) {
+        mixer.active.controls = live;
+        modulated = true;
+      } else if (modulated) {
+        mixer.active.controls = { ...state.controls };
+        modulated = false;
+      }
+      if (local.frozen) mixer.display(state.blackout);
+      else mixer.render(time, dt, a, state.blackout);
+      perf.composite(time, a, state.blackout, local.frozen, stamp);
+      local.postProcess(state.blackout);
+      perf.limit(state.blackout, stamp);
       dirty = false;
     }
+    local.renderOutputs(stamp);
     projection.renderFrame();
     remote?.renderFrame();
     recording?.render();
@@ -1113,14 +1171,7 @@ async function start() {
       midi = mountMidi($('performance-midi'), {
         onTimecode: (clock) => showClock.receive(clock),
         onClockPortChange: () => showClock.portChanged(),
-        setControl(name, value) {
-          if (!Object.hasOwn(DEFAULTS, name)) return;
-          state.controls[name] = value;
-          mixer.active.controls = { ...state.controls };
-          dirty = true;
-          syncParameters();
-          changed();
-        },
+        setControl,
         nextCue: () => jump(1),
         previousCue: () => jump(-1),
         toggleBlackout: blackout,
@@ -1137,7 +1188,79 @@ async function start() {
     download,
     name: filename,
     notify,
+    getOptions: () => ({
+      fps: Number(settings.get('capture.recordFps')),
+      bitrate: Number(settings.get('capture.recordBitrate')) * 1e6,
+    }),
   });
+  perf = createPerformance({
+    settings,
+    program: preview,
+    host: $('performance-host'),
+    notify,
+    invalidate: () => {
+      dirty = true;
+    },
+    catalog,
+    makeDeck: (id) => create(sceneById(id), state.resolution, DEFAULTS),
+    takeScene(id) {
+      const scene = sceneById(id);
+      if (!scene) throw new Error('That scene is no longer in this show.');
+      selectScene(scene, DEFAULTS, 0);
+      stopSequence();
+    },
+    currentScene: () => state.scene,
+    sceneName: (id) => sceneById(id)?.name || '',
+    setControl,
+  });
+  local = createLocalStage({
+    settings,
+    values: perf.values,
+    extraHandlers: perf.handlers,
+    program: preview,
+    notify,
+    invalidate: () => {
+      dirty = true;
+    },
+    getMapping: () => projection.serialize(),
+    showFade: () => state.fade,
+    getInfo: () => ({
+      scene: sceneById(state.scene)?.name || '',
+      cue: $('cue-status').textContent,
+      playing: state.playing,
+      blackout: state.blackout,
+    }),
+    actions: {
+      togglePlay,
+      blackout,
+      openOutput: () => projection.openSelected(),
+      nextCue: (fade = state.fade) => cueAction(1, fade),
+      cutCue: () => cueAction(1, 0),
+      prevCue: () => cueAction(-1, state.fade),
+      takeCue(index) {
+        if (index >= state.cues.length) return;
+        if (!state.playing) togglePlay();
+        takeCue(index);
+      },
+      stepScene,
+      randomScene(fade = state.fade) {
+        const all = catalog().filter((p) => p.id !== state.scene);
+        if (!all.length) return;
+        selectScene(all[Math.floor(Math.random() * all.length)], DEFAULTS, fade);
+        stopSequence();
+      },
+      still: () => $('still').click(),
+      record: () => $('record-program').click(),
+    },
+  });
+  settingsPage = mountSettingsPage($('settings-page'), { settings, local, notify, download });
+  if (!location.hash.slice(1)) {
+    const page = settings.get('startup.page');
+    const target = page === 'remember' ? settings.get('startup.lastPage') : page;
+    if (target && target !== 'stage') history.replaceState(null, '', '#' + target);
+  }
+  if (settings.get('startup.paused')) state.playing = false;
+  if (settings.get('startup.blackout')) state.blackout = true;
   mountIcons();
   initParams();
   syncPlay();

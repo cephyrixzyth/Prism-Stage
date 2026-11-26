@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="ring-field.css" />
     <link rel="stylesheet" href="milk-lab.css" />
     <link rel="stylesheet" href="preset-browser.css" />
+    <link rel="stylesheet" href="local-stage.css" />
   </head>
   <body>
     <aside class="rail">
@@ -39,6 +40,9 @@
         >
         <a href="#mapping" data-page="mapping" aria-label="Projection"
           ><i data-icon="map"></i><span>Projection</span></a
+        >
+        <a href="#settings" data-page="settings" aria-label="Settings"
+          ><i data-icon="gear"></i><span>Settings</span></a
         >
       </nav>
       <div class="rail-foot">
@@ -163,6 +167,7 @@
               </div>
             </section>
           </div>
+          <div id="performance-host"></div>
           <div id="performance-midi" class="performance-midi"></div>
           <details class="capture-settings">
             <summary>Program recording</summary>
@@ -304,6 +309,7 @@
           </section>
         </div>
         <div id="mapping-page" hidden></div>
+        <div id="settings-page" hidden></div>
         <div id="notice" role="status" aria-live="polite" hidden></div>
       </div>
     </main>

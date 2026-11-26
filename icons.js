@@ -26,6 +26,17 @@ const paths = {
   down: '<path d="m5 9 7 7 7-7"/>',
   trash: '<path d="M4 6h16M8 6V3h8v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
   stop: '<rect x="5" y="5" width="14" height="14" rx="1"/>',
+  present: '<rect x="3" y="4" width="18" height="13" rx="1"/><path d="M8 21h8M12 17v4M9 8.5l6 2-6 2z"/>',
+  pip: '<rect x="3" y="5" width="18" height="14" rx="1"/><rect x="12" y="11" width="7" height="6" rx="1"/>',
+  freeze: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3M9 20l3-3 3 3"/>',
+  fade: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/>',
+  shuffle: '<path d="M3 6h4l10 12h4M3 18h4l3-3.6M14 9.6 17 6h4m-3-3 3 3-3 3m0 6 3 3-3 3"/>',
+  next: '<path d="m5 5 9 7-9 7zM18 5v14"/>',
+  prev: '<path d="m19 5-9 7 9 7zM6 5v14"/>',
+  minus: '<path d="M5 12h14"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
 };
 export function icon(id) {
   return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + (paths[id] || '') + '</svg>';
