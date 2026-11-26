@@ -837,6 +837,23 @@ input[type='range'] {
   .rail-foot a {
     display: none;
   }
+  /* The page links scroll inside the bar so extra items never widen the page. */
+  .brand,
+  .rail-foot {
+    flex-shrink: 0;
+  }
+  .rail nav {
+    min-width: 0;
+    flex: 0 1 auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .rail nav::-webkit-scrollbar {
+    display: none;
+  }
+  .rail nav a {
+    flex-shrink: 0;
+  }
   .mast {
     height: 39px;
     padding-inline: 16px;

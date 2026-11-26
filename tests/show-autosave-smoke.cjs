@@ -17,7 +17,8 @@ async function test() {
     const open = async () => {
       const p = await ctx.newPage();
       p.on('pageerror', (e) => errors.push(e.message));
-      await p.goto(url);
+      // Open on the stage: a lone new tab otherwise returns to the last page used.
+      await p.goto(url + '#stage');
       await p.locator('.scene-card').first().waitFor();
       return p;
     };
