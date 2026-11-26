@@ -18,6 +18,7 @@ import {
   valueAt,
 } from './artwork.js';
 import { DEFAULTS, MAX_SHOW } from './project.js';
+import { addClipReferences } from './media-assets.js';
 
 const STORE = 'prism-stage.workshop.v1';
 const clone = structuredClone;
@@ -132,6 +133,8 @@ export function createWorkshop({
     editKey = '';
   const history = [],
     future = [];
+  // Undo history and the open draft can still restore a clip, so keep it.
+  const releaseClipReferences = addClipReferences(() => [draft && data(), history, future]);
   const active = () => draft?.model.layers.find((s) => s.id === layerId);
   const state = (text) => (q('state').textContent = text);
   function data() {
@@ -1012,6 +1015,7 @@ export function createWorkshop({
       persist();
       resetEditor();
       player?.dispose();
+      releaseClipReferences();
     },
   };
 }
