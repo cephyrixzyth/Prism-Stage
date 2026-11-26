@@ -41,17 +41,26 @@ export function createInput(player, onEnded) {
     }
     await context.resume();
   }
+  // useMic and useTrack resolve true when their source became active, or false when a
+  // later selection superseded them while they waited, so callers never announce a stale source.
   async function useMic() {
     const token = ++request;
     if (!navigator.mediaDevices?.getUserMedia)
       throw new Error('Microphone input requires localhost or HTTPS and browser permission.');
-    await init();
-    const next = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
+    let next;
+    try {
+      await init();
+      if (token !== request) return false;
+      next = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+    } catch (e) {
+      if (token !== request) return false;
+      throw e;
+    }
     if (token !== request) {
       next.getTracks().forEach((t) => t.stop());
-      return;
+      return false;
     }
     disconnect();
     stream = next;
@@ -64,11 +73,17 @@ export function createInput(player, onEnded) {
         onEnded();
       }
     });
+    return true;
   }
   async function useTrack(file) {
     const token = ++request;
-    await init();
-    if (token !== request) return;
+    try {
+      await init();
+    } catch (e) {
+      if (token !== request) return false;
+      throw e;
+    }
+    if (token !== request) return false;
     disconnect();
     url = URL.createObjectURL(file);
     trackNode ||= context.createMediaElementSource(player);
@@ -81,9 +96,12 @@ export function createInput(player, onEnded) {
     try {
       await player.play();
     } catch (e) {
-      if (token === request) set('off');
+      // Switching sources pauses the player, which rejects this play() as interrupted.
+      if (token !== request) return false;
+      set('off');
       throw e;
     }
+    return token === request;
   }
   function avg(start, end) {
     let sum = 0;

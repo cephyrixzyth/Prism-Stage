@@ -13,12 +13,13 @@ import { createPlayout } from './network-playout.js';
 const el = (id) => document.getElementById(id);
 const canvas = document.querySelector('canvas');
 const video = document.querySelector('video');
-const painter = createMappedOutput(canvas);
+let painter = createMappedOutput(canvas);
 const status = el('state');
 const accept = el('accept');
 const project = el('project');
 let session = null,
-  rendering = true;
+  rendering = true,
+  frameId = 0;
 
 function blank() {
   el('screen').dataset.timing = 'off';
@@ -29,6 +30,12 @@ function blank() {
   }
   canvas.style.visibility = 'hidden';
   el('screen').dataset.signal = 'black';
+}
+// An outage blanks the screen and drops every frame captured before it, so recovery
+// waits for fresh video instead of replaying the last pre-outage image.
+function interrupt(record) {
+  record.playout.clear();
+  blank();
 }
 function reset(message) {
   const old = session;
@@ -239,7 +246,7 @@ async function begin() {
         status.textContent = 'Choose Project fullscreen to start video playback.';
       });
       event.track.onmute = () => {
-        if (session === record) blank();
+        if (session === record) interrupt(record);
       };
       event.track.onended = () => {
         if (session === record) reset('The video stream ended. Pair again.');
@@ -266,7 +273,7 @@ async function begin() {
         reset('Connection lost. Create a fresh pairing.');
       else if (peer.connectionState === 'disconnected') {
         record.lastPulse = -Infinity;
-        blank();
+        interrupt(record);
         status.textContent = 'Signal lost. Output is black.';
       }
     };
@@ -318,7 +325,7 @@ function draw() {
     if (s && s.channel?.readyState === 'open' && now - s.lastPulse > 3500)
       status.textContent = 'Stage heartbeat lost. Output is black.';
   }
-  requestAnimationFrame(draw);
+  frameId = requestAnimationFrame(draw);
 }
 async function returnToPairing() {
   document.body.classList.remove('projecting');
@@ -351,14 +358,22 @@ if (!window.RTCPeerConnection || !window.isSecureContext) {
   accept.disabled = true;
   status.textContent = 'Use a WebRTC-capable browser at localhost or HTTPS.';
 }
-window.addEventListener(
-  'pagehide',
-  () => {
-    rendering = false;
-    reset('Receiver closed.');
-    painter.dispose();
-  },
-  { once: true },
-);
+window.addEventListener('pagehide', (event) => {
+  rendering = false;
+  cancelAnimationFrame(frameId);
+  reset('Receiver closed.');
+  // A page kept in the back-forward cache keeps its painter so pageshow can resume drawing.
+  if (!event.persisted) {
+    painter?.dispose();
+    painter = null;
+  }
+});
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted || rendering) return;
+  painter ||= createMappedOutput(canvas);
+  rendering = true;
+  reset('Paste a fresh offer to pair again.');
+  frameId = requestAnimationFrame(draw);
+});
 blank();
 draw();
