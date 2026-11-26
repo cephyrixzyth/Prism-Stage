@@ -1,7 +1,14 @@
 const STORE = 'clips';
 const cache = new Map();
 const events = new EventTarget();
+const referenceSources = new Set();
 let connection;
+// Hashes of clips this tab has seen unreferenced, with the time first seen.
+export const ORPHAN_LEDGER_KEY = 'prism-stage-clip-orphans';
+// A clip must stay unreferenced this long before it is deleted. The delay
+// covers unsaved edits in other open tabs, undo history, and exported show
+// files that may be opened again soon.
+export const CLIP_GRACE_MS = 14 * 24 * 60 * 60 * 1000;
 
 function openDatabase() {
   if (connection) return connection;
@@ -238,7 +245,7 @@ function keep(hash, value) {
   cache.set(hash, value);
   if (cache.size > 3) cache.delete(cache.keys().next().value);
 }
-export async function storeClip(file, expectedHash) {
+export async function storeClip(file, expectedHash, options = {}) {
   if (!file || !file.size) throw new Error('Choose a local video clip.');
   const hash = await clipDigest(file);
   if (expectedHash && hash !== expectedHash)
@@ -267,7 +274,9 @@ export async function storeClip(file, expectedHash) {
     duration: info.duration,
     bytes: file.size,
   };
+  const existed = (await storage('readonly', (store) => store.count(hash))) > 0;
   await storage('readwrite', (store) => store.put({ hash, blob, asset }));
+  options.onCreated?.(!existed);
   keep(hash, { blob, poster: info.poster });
   events.dispatchEvent(new CustomEvent('stored', { detail: hash }));
   return asset;
@@ -285,4 +294,108 @@ export async function prepareClip(asset) {
 export function onClipStored(handler) {
   events.addEventListener('stored', handler);
   return () => events.removeEventListener('stored', handler);
+}
+
+// Clip garbage collection. Clips are stored once per content hash and outlive
+// the show that imported them, so unreferenced clips are swept here.
+//
+// A clip counts as referenced when its hash appears anywhere in this origin's
+// localStorage (show autosave, workshop draft, recovery copies and any other
+// snapshot, whatever its key or nesting), or in live state that a page
+// registers with addClipReferences (unsaved edits, undo history). Matching any
+// 64-digit hex run errs toward keeping clips: a false match only delays a delete.
+const HASH_RUN = /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g;
+export function collectHashes(values, into = new Set()) {
+  for (const value of values) {
+    if (value == null) continue;
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    for (const match of text.matchAll(HASH_RUN)) into.add(match[0]);
+  }
+  return into;
+}
+// Decide which stored clips to delete. Returns the clips to remove and the
+// ledger to save. A clip is removed only when it was already recorded as
+// unreferenced at least graceMs ago and is still unreferenced now.
+export function planClipSweep({ stored, referenced, ledger = {}, now, graceMs = CLIP_GRACE_MS }) {
+  const remove = [],
+    next = {};
+  for (const hash of stored) {
+    if (referenced.has(hash)) continue;
+    const since = Number(ledger[hash]);
+    if (Number.isFinite(since) && since <= now && now - since >= graceMs) remove.push(hash);
+    else next[hash] = Number.isFinite(since) && since <= now ? since : now;
+  }
+  return { remove, ledger: next };
+}
+// Register live references, such as the open show or workshop undo history.
+// The provider returns values (strings or objects) that are scanned for hashes.
+export function addClipReferences(provider) {
+  referenceSources.add(provider);
+  return () => referenceSources.delete(provider);
+}
+// Returns the referenced hashes, or throws when localStorage cannot be read, so
+// that callers never delete a clip because the references were unreadable.
+function referencedHashes() {
+  const values = [];
+  const local = globalThis.localStorage;
+  if (!local) throw new Error('Local storage is unavailable.');
+  for (let i = 0; i < local.length; i++) {
+    const key = local.key(i);
+    if (key !== ORPHAN_LEDGER_KEY) values.push(local.getItem(key));
+  }
+  for (const provider of referenceSources) values.push(provider());
+  return collectHashes(values);
+}
+function readLedger() {
+  try {
+    const ledger = JSON.parse(localStorage.getItem(ORPHAN_LEDGER_KEY) || '{}');
+    return ledger && typeof ledger === 'object' && !Array.isArray(ledger) ? ledger : {};
+  } catch {
+    return {};
+  }
+}
+async function removeClips(hashes) {
+  if (!hashes.length) return;
+  await storage('readwrite', (store) => {
+    let request;
+    for (const hash of hashes) request = store.delete(hash);
+    return request;
+  });
+  for (const hash of hashes) cache.delete(hash);
+}
+// Sweep clips nothing has referenced for graceMs. Safe to call from several
+// tabs: each delete re-checks references inside this call.
+export async function collectClipGarbage({ now = Date.now(), graceMs = CLIP_GRACE_MS } = {}) {
+  const stored = await storage('readonly', (store) => store.getAllKeys());
+  const referenced = referencedHashes();
+  const plan = planClipSweep({ stored, referenced, ledger: readLedger(), now, graceMs });
+  await removeClips(plan.remove);
+  try {
+    if (Object.keys(plan.ledger).length)
+      localStorage.setItem(ORPHAN_LEDGER_KEY, JSON.stringify(plan.ledger));
+    else localStorage.removeItem(ORPHAN_LEDGER_KEY);
+  } catch {}
+  return { removed: plan.remove, pending: Object.keys(plan.ledger) };
+}
+// Delete a clip that an abandoned upload just created, unless something
+// already references it. Returns true when the clip was deleted.
+export async function discardClip(hash) {
+  let referenced;
+  try {
+    referenced = referencedHashes();
+  } catch {
+    return false;
+  }
+  if (referenced.has(hash)) return false;
+  await removeClips([hash]);
+  return true;
+}
+// Run a sweep once the page has settled, without blocking startup.
+export function scheduleClipGarbageCollection(delay = 30000) {
+  const timer = setTimeout(() => {
+    const run = () => collectClipGarbage().catch(() => {});
+    if (globalThis.requestIdleCallback) requestIdleCallback(run, { timeout: 60000 });
+    else run();
+  }, delay);
+  return () => clearTimeout(timer);
 }
