@@ -18,6 +18,8 @@ import {
   valueAt,
 } from './artwork.js';
 import { DEFAULTS, MAX_SHOW } from './project.js';
+import { addClipReferences } from './media-assets.js';
+import { createAutosave } from './autosave.js';
 
 const STORE = 'prism-stage.workshop.v1';
 const clone = structuredClone;
@@ -103,6 +105,7 @@ export function createWorkshop({
       return { name: draft.name, model: prepared.model, ratio: getRatio() };
     },
   });
+  const drafts = createAutosave(STORE);
   const tabs = [...host.querySelectorAll('[data-tab]')],
     previewCache = new Map();
   let draft = null,
@@ -132,6 +135,8 @@ export function createWorkshop({
     editKey = '';
   const history = [],
     future = [];
+  // Undo history and the open draft can still restore a clip, so keep it.
+  const releaseClipReferences = addClipReferences(() => [draft && data(), history, future]);
   const active = () => draft?.model.layers.find((s) => s.id === layerId);
   const state = (text) => (q('state').textContent = text);
   function data() {
@@ -165,10 +170,14 @@ export function createWorkshop({
     q('redo').disabled = !future.length;
     q('current').disabled = !selected();
   }
-  function persist() {
+  // Edits mark the draft unsaved; disposal and loading only write when this tab
+  // has edits of its own, so a stale tab cannot replace a newer draft on exit.
+  function persist(edited = true) {
+    clearTimeout(persistTimer);
     if (!draft) return;
+    if (edited) drafts.touch();
     try {
-      localStorage.setItem(STORE, JSON.stringify(data()));
+      drafts.save(JSON.stringify(data()));
     } catch {
       state('Draft storage unavailable. Use Export artwork.');
     }
@@ -179,6 +188,7 @@ export function createWorkshop({
     revision++;
     ready = false;
     syncButtons();
+    drafts.touch();
     clearTimeout(persistTimer);
     persistTimer = setTimeout(persist, 280);
     schedule(opts.now ? 0 : 100);
@@ -652,8 +662,8 @@ export function createWorkshop({
       m('list').append(button(clockText(k.t) + ' · ' + Number(k.v.toFixed(3)), () => seek(k.t)));
     motionSync();
   }
-  async function apply(data, selectedLayer) {
-    draft = data;
+  async function apply(next, selectedLayer, { stored = false } = {}) {
+    draft = next;
     revision++;
     ready = false;
     layerId = draft.model.layers.some((l) => l.id === selectedLayer)
@@ -663,13 +673,14 @@ export function createWorkshop({
     currentTarget = 'opacity';
     await mount();
     schedule(0);
-    persist();
+    if (stored) drafts.settle(JSON.stringify(data()));
+    else persist();
     if (visible && !raf) raf = requestAnimationFrame(tick);
   }
   async function init() {
-    let d;
+    let d, raw;
     try {
-      const raw = localStorage.getItem(STORE);
+      raw = drafts.load();
       if (raw) {
         const a = JSON.parse(raw);
         if (
@@ -680,13 +691,15 @@ export function createWorkshop({
           d = a;
       }
     } catch {}
+    // An unreadable draft stays put until there are edits here; it then moves to recovery.
+    if (raw && !d) drafts.reject();
     if (!d) {
       const model = newArt();
       model.layers.push(await newLayer('rings'));
       d = { name: 'Orbit study', model, origin: null };
     }
     if (d.origin && !findAsset(d.origin)) d.origin = null;
-    await apply(d);
+    await apply(d, undefined, { stored: true });
   }
   function restorePoint(from, to) {
     if (!from.length) return;
@@ -1008,10 +1021,10 @@ export function createWorkshop({
       generation++;
       cancelAnimationFrame(raf);
       clearTimeout(prepareTimer);
-      clearTimeout(persistTimer);
-      persist();
+      persist(false);
       resetEditor();
       player?.dispose();
+      releaseClipReferences();
     },
   };
 }

@@ -1,5 +1,5 @@
 import { buildForm, clamp, copy, element } from './lab-form.js';
-import { embedImage, prepareClip, storeClip } from './media-assets.js';
+import { discardClip, embedImage, prepareClip, storeClip } from './media-assets.js';
 import { cameraStatus, enableCamera, keepCamera, stopCamera } from './media-camera.js';
 import { createMediaPlayer, prepareMedia } from './media-player.js';
 import {
@@ -230,9 +230,17 @@ function mountEditor(host, settings, onEdit) {
     const n = ++sequence;
     videoHint.textContent = 'Checking and saving local clip…';
     try {
+      let created = false;
       const previous = form.get(),
-        clip = await storeClip(file, relink ? previous.clip?.hash : null);
-      if (disposed || n !== sequence) return;
+        clip = await storeClip(file, relink ? previous.clip?.hash : null, {
+          onCreated: (value) => (created = value),
+        });
+      if (disposed || n !== sequence) {
+        // The editor closed or another action superseded this upload. Remove
+        // the clip it stored unless something else already uses that clip.
+        if (created) discardClip(clip.hash).catch(() => {});
+        return;
+      }
       form.change({
         clip,
         trimIn: relink ? previous.trimIn : 0,

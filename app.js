@@ -20,9 +20,27 @@ import { icon, mountIcons } from './icons.js';
 import { mountShowClock } from './show-clock.js';
 import { nextNavigation, startNavigation } from './cue-navigation.js';
 import { defaultNetworkSettings } from './network-stream.js';
+import { addClipReferences, scheduleClipGarbageCollection } from './media-assets.js';
+import { onFrameRequest } from './frame-request.js';
+import { createAutosave } from './autosave.js';
+import { createSettings, createAudioShaper, SETTINGS_KEY } from './settings.js';
+import { createLocalStage } from './local-stage.js';
+import { mountSettingsPage } from './settings-page.js';
+import { createPerformance } from './performance.js';
+import { createTabPresence } from './tab-presence.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
+const autosave = createAutosave(storageKey, {
+  describe(raw) {
+    try {
+      const name = JSON.parse(raw)?.name;
+      return typeof name === 'string' && name.trim() ? name.trim().slice(0, 72) : '';
+    } catch {
+      return '';
+    }
+  },
+});
 const blankCue = (scene, seconds = 20) => ({ scene, controls: { ...DEFAULTS }, seconds });
 const state = {
   assets: [],
@@ -39,10 +57,17 @@ const state = {
 };
 const preview = $('program'),
   mixer = createMixer(preview);
+const settings = createSettings();
+const presence = createTabPresence();
+const PAGE_KEY = 'prism-stage.page';
 const signal = createInput($('audio-player'), () => {
   syncInput();
   notify('Audio input disconnected.');
 });
+// Sensitivity, gate and band weights from Settings apply to every consumer of the input.
+const rawSample = signal.sample,
+  shapeAudio = createAudioShaper();
+signal.sample = (t) => shapeAudio(rawSample(t), perf ? perf.values() : settings.values(), t);
 const catalog = () => [...PRESETS, ...state.assets];
 let factoryScenes = new Map();
 const sceneById = (id) => factoryScenes.get(id) || catalog().find((item) => item.id === id);
@@ -59,8 +84,14 @@ let time = 0,
   showRevision = 0,
   saveTimer = 0,
   noticeTimer = 0,
-  storageWarning = false;
-let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask;
+  storageWarning = false,
+  savedElsewhereNoted = false;
+let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask, local, settingsPage, perf;
+let modulated = false;
+// Media that finishes loading or seeking while paused needs one more program frame.
+onFrameRequest(() => {
+  dirty = true;
+});
 const showClock = mountShowClock({
   node: $,
   cues: () => state.cues,
@@ -87,7 +118,7 @@ function notify(message) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => {
     el.hidden = true;
-  }, 5200);
+  }, settings.get('ui.noticeSeconds') * 1000);
 }
 function showObject() {
   return {
@@ -106,22 +137,84 @@ function showObject() {
     network: { ...state.network },
   };
 }
-function persist() {
+// Writes only when this tab has its own edits, so an untouched or stale tab
+// never replaces newer work saved from another tab.
+function persist(options) {
   clearTimeout(saveTimer);
-  if (!projection) return;
+  if (!projection) return false;
   try {
-    localStorage.setItem(storageKey, JSON.stringify(showObject()));
+    const result = autosave.save(JSON.stringify(showObject()), options);
     storageWarning = false;
+    if (result === 'saved-kept') {
+      notify(
+        'Another tab had saved a different version of this show. It was kept: use Restore previous to switch back.',
+      );
+    }
+    if (result !== 'clean') {
+      savedElsewhereNoted = false;
+      syncRecovery();
+    }
+    return true;
   } catch {
     if (!storageWarning) {
       notify('Local storage is full or unavailable. Export the show to keep these changes.');
       storageWarning = true;
     }
+    return false;
   }
 }
 function changed() {
+  autosave.touch();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(persist, 350);
+}
+function syncRecovery() {
+  const button = $('recover'),
+    copy = autosave.recovery();
+  button.hidden = !copy;
+  if (!copy) return;
+  const when = copy.savedAt
+    ? new Date(copy.savedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+    : '';
+  button.title =
+    'Restore ' +
+    (copy.name ? '\u201c' + copy.name + '\u201d' : 'the previous show') +
+    (when ? ', kept ' + when : '') +
+    '. The current show is kept in its place.';
+}
+// Opens a show from an example, a file, or the recovery copy. The saved show is
+// only replaced after the new one parses, and the displaced one is kept for recovery.
+async function openShow(raw, rev, { recovering = false } = {}) {
+  const previous = $('show-name').value.trim() || 'Studio session';
+  persist();
+  const show = await readShow(raw);
+  if (rev !== showRevision) return false;
+  const kept = autosave.keep(recovering ? 'restored' : 'replaced', { always: recovering });
+  if (
+    kept === 'failed' &&
+    !confirm(
+      'There is no room in browser storage to keep a recovery copy of \u201c' +
+        previous +
+        '\u201d. Replace it anyway? Choose Cancel, then Export show, to keep it.',
+    )
+  )
+    return false;
+  applyShow(show);
+  if (recovering && kept !== 'kept') autosave.discardRecovery();
+  autosave.touch();
+  const saved = persist({ force: true, edited: recovering });
+  syncRecovery();
+  notify(
+    (recovering ? 'Restored ' : 'Opened ') +
+      $('show-name').value +
+      '.' +
+      (!saved
+        ? ' It could not be saved in browser storage. Export the show to keep it.'
+        : kept === 'kept' && !recovering
+        ? ' \u201c' + previous + '\u201d was kept: use Restore previous to switch back.'
+        : ''),
+  );
+  return true;
 }
 function syncName() {
   $('show-name').style.width = Math.max(5, Math.min(30, $('show-name').value.length + 1)) + 'ch';
@@ -148,6 +241,7 @@ projection = createProjection({
   getFrame: () => preview,
   isBlackout: () => state.blackout,
   onStatus: notify,
+  windowFeatures: () => local?.windowFeatures() || 'popup,width=960,height=540',
   onChange: () => {
     outputSummary();
     changed();
@@ -212,6 +306,7 @@ function selectScene(scene, controls = DEFAULTS, fade = state.fade) {
   highlight();
   editor?.refresh();
   workshop?.refresh();
+  perf?.sync();
   changed();
 }
 function stopSequence() {
@@ -518,13 +613,39 @@ function syncPlay() {
 function togglePlay() {
   state.playing = !state.playing;
   syncPlay();
+  local?.sync();
 }
 function blackout() {
   state.blackout = !state.blackout;
   mixer.display(state.blackout);
+  // Redraw on the next frame so the master look applies even while paused.
+  dirty = true;
   projection.renderFrame();
   remote?.renderFrame();
   syncPlay();
+  local?.sync();
+}
+function setControl(name, value) {
+  if (!Object.hasOwn(DEFAULTS, name)) return;
+  state.controls[name] = Math.min(1, Math.max(0, value));
+  mixer.active.controls = { ...state.controls };
+  dirty = true;
+  syncParameters();
+  changed();
+}
+function cueAction(direction, fade) {
+  if (!state.cues.length) return notify('Add cues in the Cue list first.');
+  if (!state.playing) togglePlay();
+  stepCue(direction, fade);
+}
+// Steps through the scene library in gallery order, wrapping at either end.
+function stepScene(direction, fade = state.fade) {
+  const all = catalog();
+  if (!all.length) return;
+  const at = all.findIndex((p) => p.id === state.scene);
+  const next = all[(at < 0 ? 0 : at + direction + all.length) % all.length];
+  selectScene(next, DEFAULTS, fade);
+  stopSequence();
 }
 function syncInput() {
   $('audio-source').value = signal.mode;
@@ -576,9 +697,15 @@ function navigate() {
     stage: ['Live stage', 'Shape a scene and send it to your displays.'],
     cues: ['Cue list', 'Sequence scenes, set hold times, and run a continuous show.'],
     mapping: ['Projection', 'Map the program canvas to your installation.'],
+    settings: ['Settings', 'Preferences for this computer: presenting, outputs, look, audio, keys and more.'],
   };
   let tab = location.hash.slice(1);
   if (!Object.hasOwn(names, tab)) tab = 'stage';
+  settings.set('startup.lastPage', tab);
+  try {
+    sessionStorage.setItem(PAGE_KEY, tab);
+  } catch {}
+  if (tab === 'settings') settingsPage?.visit();
   for (const key of Object.keys(names)) $(key + '-page').hidden = tab !== key;
   for (const a of document.querySelectorAll('a[data-page]')) {
     a.classList.toggle('active', a.dataset.page === tab);
@@ -596,7 +723,11 @@ function navigate() {
 }
 async function restore(raw, rev) {
   const show = await readShow(raw);
-  if (rev !== showRevision) return;
+  if (rev !== showRevision) return false;
+  applyShow(show);
+  return true;
+}
+function applyShow(show) {
   const preset =
     show.factoryScenes.get(show.scene) || [...PRESETS, ...show.assets].find((p) => p.id === show.scene);
   const deck = create(preset, show.resolution, show.controls);
@@ -636,8 +767,8 @@ async function restore(raw, rev) {
   renderGallery();
   renderCues();
   outputSummary();
+  perf?.sync();
   navigate();
-  changed();
 }
 async function loadPreset(file, rev) {
   const ext = file.name.split('.').pop().toLowerCase();
@@ -775,10 +906,20 @@ function bind() {
     syncParameters();
     changed();
   };
-  $('still').onclick = () =>
-    preview.toBlob((b) => {
-      if (b) download(b, filename() + ' - ' + clockString(time).replace(/:/g, '-') + '.png');
-    }, 'image/png');
+  $('still').onclick = () => {
+    const format = settings.get('capture.stillFormat');
+    preview.toBlob(
+      (b) => {
+        if (b)
+          download(
+            b,
+            filename() + ' - ' + clockString(time).replace(/:/g, '-') + '.' + (format === 'jpeg' ? 'jpg' : format),
+          );
+      },
+      'image/' + format,
+      settings.get('capture.stillQuality'),
+    );
+  };
   $('search').oninput = renderGallery;
   $('family').onchange = renderGallery;
   $('resolution').onchange = () => {
@@ -858,8 +999,7 @@ function bind() {
     try {
       const response = await fetch('examples/' + encodeURIComponent(id) + '.prism.json');
       if (!response.ok) throw Error('The example show could not be loaded.');
-      await restore(await response.text(), rev);
-      if (rev === showRevision) notify('Opened ' + $('show-name').value + '.');
+      await openShow(await response.text(), rev);
     } catch (e) {
       if (rev === showRevision) notify(e.message);
     }
@@ -867,9 +1007,18 @@ function bind() {
   $('open').onclick = () => $('show-file').click();
   bindFile($('show-file'), async (file, rev) => {
     if (file.size > MAX_SHOW) throw new Error('Maximum show file size is 8 MiB.');
-    await restore(await file.text(), rev);
-    if (rev === showRevision) notify('Opened ' + $('show-name').value + '.');
+    await openShow(await file.text(), rev);
   });
+  $('recover').onclick = async () => {
+    const copy = autosave.recovery();
+    if (!copy) return syncRecovery();
+    const rev = ++showRevision;
+    try {
+      await openShow(copy.raw, rev, { recovering: true });
+    } catch (e) {
+      if (rev === showRevision) notify('The previous show could not be opened. ' + e.message);
+    }
+  };
   $('audio-source').onchange = async () => {
     const next = $('audio-source').value;
     if (next === 'track') {
@@ -892,32 +1041,28 @@ function bind() {
     $('audio-file').value = '';
     if (!f) return;
     try {
-      await signal.useTrack(f);
-      notify('Playing ' + f.name + '.');
+      // A later source choice supersedes this file; only announce the track still selected.
+      if (await signal.useTrack(f)) notify('Playing ' + f.name + '.');
     } catch (e) {
       notify('Audio file: ' + e.message);
     }
     syncInput();
     dirty = true;
   };
-  window.addEventListener('keydown', (e) => {
-    if (
-      e.repeat ||
-      e.altKey ||
-      e.ctrlKey ||
-      e.metaKey ||
-      e.shiftKey ||
-      e.target.closest('input,select,textarea,button,a,[contenteditable]')
-    )
-      return;
-    if (e.code === 'Space') {
-      e.preventDefault();
-      togglePlay();
-    } else if (e.code === 'KeyB') {
-      blackout();
-    }
-  });
+  // Keyboard shortcuts are configurable and handled in local-stage.js.
   window.addEventListener('hashchange', navigate);
+  window.addEventListener('storage', (e) => {
+    if (e.key === null || e.key.startsWith(storageKey + ':')) syncRecovery();
+    if (
+      (e.key === null || e.key === storageKey + ':meta') &&
+      !savedElsewhereNoted &&
+      autosave.changedElsewhere()
+    ) {
+      savedElsewhereNoted = true;
+      notify('This show was saved from another tab. Reload to see those changes here.');
+    }
+    if (e.key === SETTINGS_KEY && e.newValue) settings.adopt(e.newValue);
+  });
   window.addEventListener('pagehide', (e) => {
     if (!e.persisted) {
       persist();
@@ -928,6 +1073,10 @@ function bind() {
       recording?.dispose();
       presetBrowser?.dispose();
       midi?.dispose();
+      local?.dispose();
+      perf?.dispose();
+      settings.flush();
+      presence.stop();
     }
   });
 }
@@ -940,13 +1089,16 @@ function animate(stamp) {
   last = stamp;
   // A hidden/throttled control window resumes the active cue instead of skipping the show.
   const dt = state.playing ? Math.min(document.hidden ? 0.25 : 5, rawDelta) : 0;
-  time += dt;
+  // Speed changes how fast visuals evolve; cue hold times and crossfades stay in real seconds.
+  perf.tick(stamp);
+  time += dt * local.speed();
   meterAge += rawDelta;
   frameAge += rawDelta;
   frameCount++;
   if (frameAge >= 1) {
     outputSummary();
-    $('fps').textContent = state.playing ? Math.round(frameCount / frameAge) + ' fps' : '';
+    $('fps').textContent =
+      state.playing && settings.get('ui.showFps') ? Math.round(frameCount / frameAge) + ' fps' : '';
     frameAge = 0;
     frameCount = 0;
   }
@@ -956,10 +1108,25 @@ function animate(stamp) {
       if (cueElapsed >= state.cues[cueIndex].seconds) stepCue(1);
     }
     const a = signal.sample(time);
-    if (state.playing || dirty) {
-      mixer.render(time, dt, a, state.blackout);
+    if ((state.playing || dirty) && local.shouldRender(stamp)) {
+      // Freeze holds the last composite; blackout and the master look still apply to it.
+      // LFOs modulate the live deck's controls without changing the saved values.
+      const live = perf.controls(state.controls);
+      if (live) {
+        mixer.active.controls = live;
+        modulated = true;
+      } else if (modulated) {
+        mixer.active.controls = { ...state.controls };
+        modulated = false;
+      }
+      if (local.frozen) mixer.display(state.blackout);
+      else mixer.render(time, dt, a, state.blackout);
+      perf.composite(time, a, state.blackout, local.frozen, stamp);
+      local.postProcess(state.blackout);
+      perf.limit(state.blackout, stamp);
       dirty = false;
     }
+    local.renderOutputs(stamp);
     projection.renderFrame();
     remote?.renderFrame();
     recording?.render();
@@ -982,7 +1149,7 @@ function animate(stamp) {
 async function start() {
   let stored = null;
   try {
-    stored = localStorage.getItem(storageKey);
+    stored = autosave.load();
   } catch {}
   editor = createEditor({ selected: () => sceneById(state.scene), take: commitAsset, download });
   workshop = createWorkshop({
@@ -1011,14 +1178,7 @@ async function start() {
       midi = mountMidi($('performance-midi'), {
         onTimecode: (clock) => showClock.receive(clock),
         onClockPortChange: () => showClock.portChanged(),
-        setControl(name, value) {
-          if (!Object.hasOwn(DEFAULTS, name)) return;
-          state.controls[name] = value;
-          mixer.active.controls = { ...state.controls };
-          dirty = true;
-          syncParameters();
-          changed();
-        },
+        setControl,
         nextCue: () => jump(1),
         previousCue: () => jump(-1),
         toggleBlackout: blackout,
@@ -1035,7 +1195,87 @@ async function start() {
     download,
     name: filename,
     notify,
+    getOptions: () => ({
+      fps: Number(settings.get('capture.recordFps')),
+      bitrate: Number(settings.get('capture.recordBitrate')) * 1e6,
+    }),
   });
+  perf = createPerformance({
+    settings,
+    program: preview,
+    host: $('performance-host'),
+    notify,
+    invalidate: () => {
+      dirty = true;
+    },
+    catalog,
+    makeDeck: (id) => create(sceneById(id), state.resolution, DEFAULTS),
+    takeScene(id) {
+      const scene = sceneById(id);
+      if (!scene) throw new Error('That scene is no longer in this show.');
+      selectScene(scene, DEFAULTS, 0);
+      stopSequence();
+    },
+    currentScene: () => state.scene,
+    sceneName: (id) => sceneById(id)?.name || '',
+    setControl,
+  });
+  local = createLocalStage({
+    settings,
+    values: perf.values,
+    extraHandlers: perf.handlers,
+    program: preview,
+    notify,
+    invalidate: () => {
+      dirty = true;
+    },
+    getMapping: () => projection.serialize(),
+    showFade: () => state.fade,
+    getInfo: () => ({
+      scene: sceneById(state.scene)?.name || '',
+      cue: $('cue-status').textContent,
+      playing: state.playing,
+      blackout: state.blackout,
+    }),
+    actions: {
+      togglePlay,
+      blackout,
+      openOutput: () => projection.openSelected(),
+      nextCue: (fade = state.fade) => cueAction(1, fade),
+      cutCue: () => cueAction(1, 0),
+      prevCue: () => cueAction(-1, state.fade),
+      takeCue(index) {
+        if (index >= state.cues.length) return;
+        if (!state.playing) togglePlay();
+        takeCue(index);
+      },
+      stepScene,
+      randomScene(fade = state.fade) {
+        const all = catalog().filter((p) => p.id !== state.scene);
+        if (!all.length) return;
+        selectScene(all[Math.floor(Math.random() * all.length)], DEFAULTS, fade);
+        stopSequence();
+      },
+      still: () => $('still').click(),
+      record: () => $('record-program').click(),
+    },
+  });
+  settingsPage = mountSettingsPage($('settings-page'), { settings, local, notify, download });
+  if (!location.hash.slice(1)) {
+    // A reloaded tab returns to its own page. A new tab only reopens the last page
+    // when no other studio tab is open, so two tabs never land in the same draft.
+    let own = null;
+    try {
+      own = sessionStorage.getItem(PAGE_KEY);
+    } catch {}
+    const page = settings.get('startup.page');
+    const target =
+      own || (page === 'remember' ? (presence.others() ? 'stage' : settings.get('startup.lastPage')) : page);
+    if (target && target !== 'stage') history.replaceState(null, '', '#' + target);
+  }
+  presence.start();
+  if (settings.get('startup.paused')) state.playing = false;
+  if (settings.get('startup.blackout')) state.blackout = true;
   mountIcons();
   initParams();
   syncPlay();
@@ -1053,10 +1293,24 @@ async function start() {
     try {
       await restore(stored, ++showRevision);
     } catch (e) {
-      notify('Saved show could not be opened. ' + e.message);
+      // Keep the unreadable record: it is only replaced once there are real edits
+      // here, and then it moves to the recovery slot instead of being lost.
+      autosave.reject();
+      notify(
+        'Saved show could not be opened. ' +
+          e.message +
+          ' It is still stored, and is kept as the previous show if you start editing here.',
+      );
     }
   }
+  clearTimeout(saveTimer);
+  autosave.settle(JSON.stringify(showObject()));
+  syncRecovery();
   bind();
+  // Keep clips used by this tab's unsaved show, then sweep clips that nothing
+  // has referenced for the grace period.
+  addClipReferences(() => (projection ? showObject() : null));
+  scheduleClipGarbageCollection();
   requestAnimationFrame(animate);
 }
 start().catch((e) => notify('Studio startup failed. ' + e.message));
