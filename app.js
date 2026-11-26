@@ -20,6 +20,7 @@ import { icon, mountIcons } from './icons.js';
 import { mountShowClock } from './show-clock.js';
 import { nextNavigation, startNavigation } from './cue-navigation.js';
 import { defaultNetworkSettings } from './network-stream.js';
+import { addClipReferences, scheduleClipGarbageCollection } from './media-assets.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -1057,6 +1058,10 @@ async function start() {
     }
   }
   bind();
+  // Keep clips used by this tab's unsaved show, then sweep clips that nothing
+  // has referenced for the grace period.
+  addClipReferences(() => (projection ? showObject() : null));
+  scheduleClipGarbageCollection();
   requestAnimationFrame(animate);
 }
 start().catch((e) => notify('Studio startup failed. ' + e.message));
