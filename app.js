@@ -21,6 +21,7 @@ import { mountShowClock } from './show-clock.js';
 import { nextNavigation, startNavigation } from './cue-navigation.js';
 import { defaultNetworkSettings } from './network-stream.js';
 import { addClipReferences, scheduleClipGarbageCollection } from './media-assets.js';
+import { onFrameRequest } from './frame-request.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -62,6 +63,10 @@ let time = 0,
   noticeTimer = 0,
   storageWarning = false;
 let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask;
+// Media that finishes loading or seeking while paused needs one more program frame.
+onFrameRequest(() => {
+  dirty = true;
+});
 const showClock = mountShowClock({
   node: $,
   cues: () => state.cues,
@@ -893,8 +898,8 @@ function bind() {
     $('audio-file').value = '';
     if (!f) return;
     try {
-      await signal.useTrack(f);
-      notify('Playing ' + f.name + '.');
+      // A later source choice supersedes this file; only announce the track still selected.
+      if (await signal.useTrack(f)) notify('Playing ' + f.name + '.');
     } catch (e) {
       notify('Audio file: ' + e.message);
     }
