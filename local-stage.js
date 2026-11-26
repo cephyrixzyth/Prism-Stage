@@ -30,8 +30,20 @@ export function fitRect(sw, sh, dw, dh, fit) {
   return [(dw - w) / 2, (dh - h) / 2, w, h];
 }
 
-export function createLocalStage({ settings, program, actions, getInfo, getMapping, invalidate, notify, showFade = () => 1.5 }) {
-  const v = settings.values;
+export function createLocalStage({
+  settings,
+  program,
+  actions,
+  getInfo,
+  getMapping,
+  invalidate,
+  notify,
+  showFade = () => 1.5,
+  values = settings.values,
+  extraHandlers = {},
+}) {
+  // values() may include live LFO modulation on top of the saved settings.
+  const v = values;
   const disposers = [];
   const on = (target, type, fn, opts) => {
     target.addEventListener(type, fn, opts);
@@ -104,6 +116,11 @@ export function createLocalStage({ settings, program, actions, getInfo, getMappi
   const pipBtn = button('Floating preview window', 'pip', () => togglePip());
   const presentBtn = button('Present on this screen', 'present', () => present());
   for (const b of [presentBtn, pipBtn, freezeBtn, fadeBtn]) b.classList.add('ls-transport');
+  // Ids make these controls available to MIDI and keyboard Learn.
+  presentBtn.id = 'present-transport';
+  pipBtn.id = 'pip-toggle';
+  freezeBtn.id = 'freeze-toggle';
+  fadeBtn.id = 'fade-black';
   const blackoutBtn = document.getElementById('blackout');
   blackoutBtn?.before(presentBtn, pipBtn, freezeBtn, fadeBtn);
 
@@ -200,10 +217,15 @@ export function createLocalStage({ settings, program, actions, getInfo, getMappi
     }
   }
   const sceneRow = el('div', 'ls-scene-buttons');
+  const sceneButton = (id, label, ico, action) => {
+    const b = button(label, ico, () => run(action));
+    b.id = id;
+    return b;
+  };
   sceneRow.append(
-    button('Previous scene', 'prev', () => run('prevScene')),
-    button('Random scene', 'shuffle', () => run('randomScene')),
-    button('Next scene', 'next', () => run('nextScene')),
+    sceneButton('scene-prev', 'Previous scene', 'prev', 'prevScene'),
+    sceneButton('scene-random', 'Random scene', 'shuffle', 'randomScene'),
+    sceneButton('scene-next', 'Next scene', 'next', 'nextScene'),
     button('Keyboard shortcuts', 'keyboard', () => showHelp()),
     button('Settings', 'gear', () => (location.hash = 'settings')),
   );
@@ -524,6 +546,7 @@ export function createLocalStage({ settings, program, actions, getInfo, getMappi
     record: actions.record,
     settings: () => (location.hash = 'settings'),
     help: () => showHelp(),
+    ...extraHandlers,
   };
   function run(id) {
     try {
