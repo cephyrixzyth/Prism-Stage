@@ -264,3 +264,14 @@
   width: 180px;
   height: 40px;
 }
+.text-overlay {
+  margin: 12px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.text-overlay summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 6px 0;
+}
