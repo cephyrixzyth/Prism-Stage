@@ -1,3 +1,22 @@
+// Container/codec candidates per format choice, most compatible first.
+export const RECORD_TYPES = {
+  auto: ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'],
+  vp9: ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp9'],
+  av1: ['video/webm;codecs=av01,opus', 'video/webm;codecs=av1,opus', 'video/mp4;codecs=av01,mp4a.40.2', 'video/mp4;codecs=av01'],
+  h264: ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=h264,opus'],
+};
+export const RECORD_SIZES = { program: null, '720': [1280, 720], '1080': [1920, 1080], '2160': [3840, 2160], half: 0.5 };
+
+// Recording size for a program frame: keeps the program aspect inside the chosen height.
+export function recordSize(frame, choice) {
+  const target = RECORD_SIZES[choice];
+  if (!target) return [frame.width, frame.height];
+  if (typeof target === 'number')
+    return [Math.max(2, Math.round((frame.width * target) / 2) * 2), Math.max(2, Math.round((frame.height * target) / 2) * 2)];
+  const k = target[1] / frame.height;
+  return [Math.max(2, Math.round((frame.width * k) / 2) * 2), target[1]];
+}
+
 export function createRecording({ getCanvas, input, download, name, notify, getOptions = () => ({}) }) {
   const button = document.getElementById('record-program'),
     withAudio = document.getElementById('record-audio');
@@ -60,11 +79,10 @@ export function createRecording({ getCanvas, input, download, name, notify, getO
     }
     try {
       const frame = getCanvas();
-      canvas.width = frame.width;
-      canvas.height = frame.height;
+      const { fps = 30, bitrate = 0, format = 'auto', size = 'program' } = getOptions();
+      [canvas.width, canvas.height] = recordSize(frame, size);
       draw();
       title = name();
-      const { fps = 30, bitrate = 0 } = getOptions();
       const stream = canvas.captureStream(fps);
       tracks = stream.getTracks();
       if (withAudio.checked) {
@@ -72,12 +90,11 @@ export function createRecording({ getCanvas, input, download, name, notify, getO
         release = audio.release;
         stream.addTrack(audio.track);
       }
-      const type = [
-        'video/webm;codecs=vp8,opus',
-        'video/webm;codecs=vp9,opus',
-        'video/webm',
-        'video/mp4',
-      ].find((t) => MediaRecorder.isTypeSupported(t));
+      let type = (RECORD_TYPES[format] || RECORD_TYPES.auto).find((t) => MediaRecorder.isTypeSupported(t));
+      if (!type && format !== 'auto') {
+        notify('This browser cannot record ' + format.toUpperCase() + '. Using the default format.');
+        type = RECORD_TYPES.auto.find((t) => MediaRecorder.isTypeSupported(t));
+      }
       const options = {};
       if (type) options.mimeType = type;
       if (bitrate > 0) options.videoBitsPerSecond = bitrate;
