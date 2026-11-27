@@ -1,3 +1,4 @@
+import { drawTransition } from './transitions.js';
 import { createArtworkPlayer } from './artwork.js';
 import { createDistancePlayer, DISTANCE_PRESET } from './distance-field.js';
 import { createSynth } from './synth.js';
@@ -50,12 +51,15 @@ export function createMixer(program) {
   let active = null,
     outgoing = null,
     elapsed = 0,
-    fadeLength = 0;
+    fadeLength = 0,
+    style = { transition: 'fade', curve: 'linear' };
   function clearOutgoing() {
     outgoing?.dispose();
     outgoing = null;
   }
-  function take(next, seconds) {
+  // style: { transition, curve } from the cue being taken (see transitions.js).
+  function take(next, seconds, nextStyle = {}) {
+    style = { transition: nextStyle.transition || 'fade', curve: nextStyle.curve || 'linear' };
     if (outgoing) {
       const frozen = document.createElement('canvas');
       frozen.width = mix.width;
@@ -91,11 +95,8 @@ export function createMixer(program) {
     if (elapsed >= fadeLength) clearOutgoing();
     if (outgoing) {
       outgoing.render(t, audio);
-      brush.drawImage(outgoing.canvas, 0, 0, mix.width, mix.height);
-      brush.globalAlpha = Math.min(1, elapsed / fadeLength);
-    }
-    brush.drawImage(active.canvas, 0, 0, mix.width, mix.height);
-    brush.globalAlpha = 1;
+      drawTransition(brush, outgoing.canvas, active.canvas, elapsed / fadeLength, style.transition, style.curve, mix.width, mix.height);
+    } else brush.drawImage(active.canvas, 0, 0, mix.width, mix.height);
     display(black);
   }
   function display(black) {
@@ -110,6 +111,10 @@ export function createMixer(program) {
     display,
     get active() {
       return active;
+    },
+    // Seconds left in the running transition (0 when none).
+    get fadeRemaining() {
+      return outgoing ? Math.max(0, fadeLength - elapsed) : 0;
     },
     dispose() {
       clearOutgoing();
