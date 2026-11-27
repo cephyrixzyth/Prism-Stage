@@ -121,6 +121,10 @@ export function createPerformance({
     if (now - meterAge > 60) {
       meterAge = now;
       drawMeters(now);
+      if (now - lightsAge > 200) {
+        lightsAge = now;
+        syncLights();
+      }
     }
   }
   // Without settings modulation, read straight through so edits show immediately.
@@ -483,7 +487,8 @@ export function createPerformance({
     r.rateOut.textContent = lfo.sync === '0' ? lfo.rate.toFixed(2) + ' Hz' : 'synced';
     r.row.classList.toggle('active', lfo.on);
   }
-  let meterAge = 0;
+  let meterAge = 0,
+    lightsAge = 0;
   function drawMeters(now) {
     store.lfos.forEach((lfo, i) => {
       const ctx = lfoRows[i].meter.getContext('2d');
@@ -865,7 +870,38 @@ export function createPerformance({
     }
     return hit;
   }
+  // ── Controller lights ─────────────────────────────────────────────────
+  // Buttons and switches mapped to pads light the pad while they are on. Only
+  // controllers that have sent us something are written to (matched by name).
+  const talking = new Set(),
+    lit = new Map();
+  function controllerState(node) {
+    if (!node) return null;
+    if (node.type === 'checkbox') return node.checked;
+    const pressed = node.getAttribute('aria-pressed');
+    return pressed === null ? null : pressed === 'true';
+  }
+  function syncLights() {
+    if (!midi || !talking.size || !v_feedback()) return;
+    const outputs = [...midi.outputs.values()].filter((o) => talking.has(o.name));
+    if (!outputs.length) return;
+    for (const b of store.bindings) {
+      if (b.source.startsWith('key:')) continue;
+      const on = controllerState(document.getElementById(b.target));
+      if (on === null || lit.get(b.source) === on) continue;
+      lit.set(b.source, on);
+      const [kind, channel, address] = b.source.split(':');
+      const status = (kind === 'note' ? 0x90 : 0xb0) | (Number(channel) - 1);
+      for (const out of outputs) {
+        try {
+          out.send([status, Number(address), on ? 127 : 0]);
+        } catch {}
+      }
+    }
+  }
+  const v_feedback = () => settings.get('midi.feedback') !== false;
   function onMidi(event) {
+    if (event.currentTarget?.name) talking.add(event.currentTarget.name);
     const m = decodeMidi(event.data && [...event.data]);
     if (!m || m.kind === 'reset') return;
     const source = m.kind + ':' + m.channel + ':' + m.address;
