@@ -1,0 +1,223 @@
+// The control bridge in launch.py: who may call it, OSC in, the phone remote's
+// PIN, Art-Net output and PJ-Link. Uses real sockets on this computer.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import http from 'node:http';
+import dgram from 'node:dgram';
+import net from 'node:net';
+import crypto from 'node:crypto';
+import { routeCommand, bridgeConfig, REMOTE_BLOCKED } from '../bridge-client.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const python = ['python3', 'python', 'py'].find((cmd) => !spawnSync(cmd, ['--version']).error);
+const free = () => 20000 + Math.floor(Math.random() * 30000);
+
+function request(port, target, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    if (body) headers = { ...headers, 'Content-Length': Buffer.byteLength(body) };
+    const req = http.request({ host: '127.0.0.1', port, path: target, method, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString();
+        let json = null;
+        try {
+          json = JSON.parse(text);
+        } catch {}
+        resolve({ status: res.statusCode, json, text });
+      });
+    });
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+const studio = { 'Content-Type': 'application/json', 'X-Prism-Bridge': '1' };
+function osc(address, value) {
+  const pad = (b) => Buffer.concat([b, Buffer.alloc(4 - (b.length % 4))]);
+  const f = Buffer.alloc(4);
+  f.writeFloatBE(value);
+  return Buffer.concat([pad(Buffer.from(address)), pad(Buffer.from(',f')), f]);
+}
+// Reads server-sent events until `count` data lines arrive.
+function events(port, target, count) {
+  return new Promise((resolve, reject) => {
+    const got = [];
+    const req = http.get({ host: '127.0.0.1', port, path: target }, (res) => {
+      let buf = '';
+      res.on('data', (c) => {
+        buf += c;
+        for (let i; (i = buf.indexOf('\n\n')) >= 0; ) {
+          const block = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          const line = block.split('\n').find((l) => l.startsWith('data: '));
+          if (line) got.push(JSON.parse(line.slice(6)));
+          if (got.length >= count) {
+            req.destroy();
+            resolve(got);
+          }
+        }
+      });
+    });
+    req.on('error', (e) => (got.length >= count ? null : reject(e)));
+  });
+}
+
+async function launch() {
+  const port = free();
+  const server = spawn(python, ['launch.py', '--no-browser', '--port', String(port)], { cwd: root });
+  let timer;
+  await new Promise((resolve, reject) => {
+    server.stdout.on('data', (d) => String(d).includes('ready') && resolve());
+    server.on('exit', (code) => reject(new Error('launcher exited ' + code)));
+    timer = setTimeout(() => reject(new Error('launcher did not start')), 10000);
+  }).finally(() => clearTimeout(timer));
+  return { port, server };
+}
+
+test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no Python' }, async () => {
+  const { port, server } = await launch();
+  const oscPort = free(),
+    remotePort = free(),
+    artnet = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  try {
+    // Only this computer's studio page may call it.
+    assert.equal((await request(port, '/api/info')).json.bridge, 1);
+    assert.equal((await request(port, '/api/info', { headers: { Origin: 'http://evil.example' } })).status, 403);
+    assert.equal((await request(port, '/api/info', { headers: { Host: 'evil.example:' + port } })).status, 403);
+    const noHeader = await request(port, '/api/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'action', id: 'blackout' }),
+    });
+    assert.equal(noHeader.status, 403);
+
+    const config = { osc: { enabled: true, port: oscPort }, remote: { enabled: true, port: remotePort }, pin: '2468' };
+    const info = (await request(port, '/api/config', { method: 'POST', headers: studio, body: JSON.stringify(config) })).json;
+    assert.equal(info.osc.enabled, true);
+    assert.equal(info.osc.error, '');
+    assert.equal(info.pin, '2468');
+    assert.equal(info.remote.error, '');
+
+    // Commands from OSC, REST and the remote all reach the studio's stream.
+    const stream = events(port, '/api/events', 4);
+    await new Promise((r) => setTimeout(r, 300));
+    const udp = dgram.createSocket('udp4');
+    await new Promise((r) => udp.send(osc('/prism/go', 1), oscPort, '127.0.0.1', r));
+    await new Promise((r) => udp.send(osc('/prism/macro/2', 0.25), oscPort, '127.0.0.1', r));
+    await new Promise((r) => udp.send(osc('/prism/go', 0), oscPort, '127.0.0.1', r)); // release: ignored
+    udp.close();
+    await new Promise((r) => setTimeout(r, 200));
+    await request(port, '/api/command', { method: 'POST', headers: studio, body: JSON.stringify({ type: 'cue', index: 1 }) });
+    const remote = await request(remotePort, '/api/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Prism-Pin': '2468' },
+      body: JSON.stringify({ type: 'set', target: 'look.dimmer', value: 0.5 }),
+    });
+    assert.equal(remote.status, 200);
+    const got = await stream;
+    assert.deepEqual(
+      got.map((c) => [c.type, c.source]),
+      [
+        ['action', 'osc'],
+        ['macro', 'osc'],
+        ['cue', 'api'],
+        ['set', 'remote'],
+      ],
+    );
+    assert.equal(got[1].index, 1);
+    assert.equal(got[1].value, 0.25);
+
+    // The remote port serves only its page and a PIN-checked API.
+    assert.equal((await request(remotePort, '/')).status, 200);
+    assert.equal((await request(remotePort, '/app.js')).status, 404);
+    assert.equal((await request(remotePort, '/api/state', { headers: { 'X-Prism-Pin': '1111' } })).status, 401);
+    await request(port, '/api/state', { method: 'POST', headers: studio, body: JSON.stringify({ scene: 'Tidal Knot' }) });
+    assert.equal((await request(remotePort, '/api/state?pin=2468')).json.scene, 'Tidal Knot');
+    assert.equal((await request(port, '/api/command', { method: 'POST', headers: studio, body: '{"type":"cue","index":-4}' })).status, 400);
+
+    // Art-Net: one ArtDmx packet per universe to the chosen address.
+    const artPort = await new Promise((resolve) => artnet.bind(6454, '127.0.0.1', () => resolve(6454))).catch(() => 0);
+    if (artPort) {
+      const packet = new Promise((resolve) => artnet.once('message', resolve));
+      await request(port, '/api/config', { method: 'POST', headers: studio, body: JSON.stringify({ dmx: { protocol: 'artnet', host: '127.0.0.1' } }) });
+      const frame = Buffer.alloc(4 + 512);
+      frame.writeUInt16BE(3, 0);
+      frame.writeUInt16BE(512, 2);
+      frame[4] = 200;
+      const sent = await request(port, '/api/dmx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Prism-Bridge': '1' },
+        body: frame,
+      });
+      assert.equal(sent.json.ok, true);
+      const msg = await packet;
+      assert.equal(msg.subarray(0, 8).toString('latin1'), 'Art-Net\0');
+      assert.equal(msg.readUInt16LE(8), 0x5000);
+      assert.equal(msg.readUInt16LE(14), 3);
+      assert.equal(msg.readUInt16BE(16), 512);
+      assert.equal(msg[18], 200);
+    }
+
+    // PJ-Link with a password.
+    const pj = net.createServer((sock) => {
+      sock.write('PJLINK 1 00112233\r');
+      sock.once('data', (d) => {
+        const text = d.toString();
+        const want = crypto.createHash('md5').update('00112233secret').digest('hex');
+        if (!text.startsWith(want)) return sock.end('PJLINK ERRA\r');
+        const cmd = text.slice(32).trim();
+        sock.end('%1' + cmd.slice(2, 6) + '=' + (cmd.endsWith('?') ? '1' : 'OK') + '\r');
+      });
+    });
+    const pjPort = await new Promise((r) => pj.listen(0, '127.0.0.1', () => r(pj.address().port)));
+    const ask = (password, command) =>
+      request(port, '/api/pjlink', { method: 'POST', headers: studio, body: JSON.stringify({ host: '127.0.0.1', port: pjPort, password, command }) });
+    assert.equal((await ask('wrong', 'power')).json.message, 'Wrong PJ-Link password');
+    assert.deepEqual((await ask('secret', 'power')).json, { ok: true, reply: '1', message: 'On' });
+    assert.equal((await ask('secret', 'shutterClose')).json.message, 'Done.');
+    assert.equal((await ask('secret', 'selfDestruct')).json.ok, false);
+    pj.close();
+  } finally {
+    artnet.close();
+    server.kill();
+  }
+});
+
+test('remote commands route to the studio and refuse unknown ones', () => {
+  const calls = [];
+  const api = {
+    actions: ['blackout', 'present', 'nextCue'],
+    run: (id) => calls.push(['run', id]),
+    takeCue: (i) => i < 2 && calls.push(['cue', i]),
+    takeScene: () => false,
+    setMacro: (i, v) => i < 8 && calls.push(['macro', i, v]),
+    targets: new Map([['look.hue', { min: -180, max: 180 }]]),
+    applyTarget: (t, v) => calls.push(['set', t, v]),
+    showText: (t) => calls.push(['text', t]),
+  };
+  assert.equal(routeCommand({ type: 'action', id: 'blackout' }, api), '');
+  assert.match(routeCommand({ type: 'action', id: 'present' }, api), /Unknown/);
+  assert.ok(REMOTE_BLOCKED.has('present'));
+  assert.match(routeCommand({ type: 'cue', index: 5 }, api), /no cue 6/);
+  assert.equal(routeCommand({ type: 'set', target: 'look.hue', value: 0.75 }, api), '');
+  assert.equal(routeCommand({ type: 'set', target: 'look.hue', value: 20, normalized: false }, api), '');
+  assert.match(routeCommand({ type: 'set', target: 'nope', value: 1 }, api), /Unknown control/);
+  assert.match(routeCommand({ type: 'scene', id: 'x' }, api), /not in this show/);
+  assert.equal(routeCommand({ type: 'text', text: 'Hi' }, api), '');
+  assert.deepEqual(calls, [
+    ['run', 'blackout'],
+    ['set', 'look.hue', 90],
+    ['set', 'look.hue', 20],
+    ['text', 'Hi'],
+  ]);
+  const cfg = bridgeConfig({
+    'bridge.oscEnabled': true, 'bridge.oscPort': 9000, 'bridge.oscOutHost': '', 'bridge.oscOutPort': 9001,
+    'bridge.remoteEnabled': false, 'bridge.remotePort': 4864, 'bridge.pin': '', 'dmx.protocol': 'sacn', 'dmx.host': '',
+  });
+  assert.equal(cfg.osc.port, 9000);
+  assert.equal(cfg.dmx.protocol, 'sacn');
+});

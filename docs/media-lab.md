@@ -23,6 +23,15 @@ Choose a self-contained MP4, WebM, Ogg or AVI file using a codec supported by th
 
 The fingerprint hashes each ordered four-mebibyte chunk using SHA-256 and hashes the version marker, total file length and concatenated chunk digests. Matching a file is independent of its name or modification date. Video data stays outside the show JSON.
 
+## Animated GIFs and image sequences
+
+Choose **Animated GIF or image sequence** in the video controls.
+
+- One animated GIF, WebP or PNG keeps its own frame timing.
+- Several stills chosen together play in name order, so `frame2.png` comes before `frame10.png`, at **Stills per second**.
+
+Prism Stage converts the frames into a WebM clip with WebCodecs and stores it like any other clip, so trim, loop, speed, fit and offline rendering all work. Transparent areas become black; use a Screen or Add blend, or the chroma key, to drop them. Images larger than 1920 pixels are scaled down, and a sequence can have up to 3,000 frames. **Download converted clip** saves the WebM; keep it with the installation handoff, because converting the same files again in another browser may not give a byte-identical clip for **Relink original file**. Conversion needs Chrome or Edge.
+
 ## Camera
 
 Choose **Live camera**, then **Enable camera**. The browser requests video access to its default camera. Opening a show or creating a camera layer does not request permission. **Stop camera** stops the active video tracks for this studio. Removing the final owning player and camera editor also stops the tracks. Camera access ends when the studio page closes.
