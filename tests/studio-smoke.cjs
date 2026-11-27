@@ -1,5 +1,6 @@
 // Run against a local studio with Playwright available to Node.
 const { chromium } = require(process.env.PRISM_PLAYWRIGHT || 'playwright');
+const { waitForStudio } = require('./readiness.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -69,7 +70,7 @@ async function test() {
         return n;
       });
     await p.goto(url);
-    await p.locator('.scene-card').first().waitFor();
+    await waitForStudio(p);
     assert.equal(await p.locator('.scene-card').count(), 12);
     await el('search').fill('unknown scene');
     assert(await el('empty-search').isVisible());
