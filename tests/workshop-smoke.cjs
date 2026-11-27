@@ -1,5 +1,6 @@
 // Start the local studio first. The browser uses the same UI and downloadable files as an operator.
 const assert = require('node:assert/strict');
+const { waitForStudio } = require('./readiness.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
@@ -229,7 +230,7 @@ async function decodeRecording(page, file) {
       }, String(t));
     };
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
-    await page.locator('.scene-card').first().waitFor();
+    await waitForStudio(page);
     await page.locator('#play').click();
     await page.locator('#audio-source').selectOption('off');
     const initialName = await page.locator('#scene-name').textContent();
@@ -325,7 +326,7 @@ async function decodeRecording(page, file) {
     await page.waitForFunction(
       () =>
         document.querySelector('[data-w=take]').disabled &&
-        /error|shader|undeclared/i.test(document.querySelector('[data-w=state]').textContent),
+        /error|shader|undeclared/i.test(document.querySelector('[data-w=state]')?.textContent ?? ''),
     );
     assert.ok((await signature()) === heldAfterAudio, 'draft editing changed the held program frame');
     await s('source').fill(shader);
@@ -353,7 +354,7 @@ async function decodeRecording(page, file) {
     broken.model.layers[0].id = broken.model.layers[1].id;
     await w('file').setInputFiles(jsonFile('bad.prismart.json', broken));
     await page.waitForFunction(() =>
-      /invalid/i.test(document.querySelector('[data-w=state]').textContent),
+      /invalid/i.test(document.querySelector('[data-w=state]')?.textContent ?? ''),
     );
     assert.equal(await w('name').inputValue(), showName);
     assert.ok((await signature()) === heldAfterAudio, 'draft editing changed the held program frame');
@@ -362,7 +363,7 @@ async function decodeRecording(page, file) {
     badShader.model.layers[1].settings.source = shader.replace('vec4(gain,', 'vec4(unknownInput,');
     await w('file').setInputFiles(jsonFile('bad-shader.prismart.json', badShader));
     await page.waitForFunction(() =>
-      /unknownInput|undeclared|compil/i.test(document.querySelector('[data-w=state]').textContent),
+      /unknownInput|undeclared|compil/i.test(document.querySelector('[data-w=state]')?.textContent ?? ''),
     );
     assert.equal(await w('name').inputValue(), showName);
     assert.ok((await signature()) === heldAfterAudio, 'uncompilable artwork changed the held program');

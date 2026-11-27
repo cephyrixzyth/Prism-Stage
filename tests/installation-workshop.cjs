@@ -16,7 +16,7 @@ const url = process.env.PRISM_URL || 'http://127.0.0.1:4863/';
     await page.goto(new URL('#workshop', url).href);
     async function ready() {
       await page.waitForFunction(
-        () => document.querySelector('[data-w=state]').textContent === 'Preview ready',
+        () => document.querySelector('[data-w=state]')?.textContent === 'Preview ready',
       );
     }
     await ready();
