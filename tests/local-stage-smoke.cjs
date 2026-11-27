@@ -77,13 +77,19 @@ async function test() {
     await p.dblclick('#master-dimmer');
     await p.keyboard.press('Space');
 
-    // Tap tempo sets the BPM.
+    // Shortcuts still work while a slider has focus (Space resumed playback above).
+    assert.equal(await p.getAttribute('#play', 'aria-label'), 'Pause animation');
+
+    // Tap tempo sets the BPM. Pause first so software rendering in CI does not delay the taps.
+    await p.keyboard.press('Space');
     for (let i = 0; i < 4; i++) {
       await p.click('#tap-tempo');
       await p.waitForTimeout(500);
     }
     const bpm = Number((await p.textContent('#tempo-bpm')).split(' ')[0]);
     assert.ok(bpm > 90 && bpm < 130, 'tapped tempo ' + bpm);
+    await p.click('body', { position: { x: 600, y: 20 } });
+    await p.keyboard.press('Space');
 
     // Scene stepping changes the live scene.
     const name0 = await p.textContent('#scene-name');

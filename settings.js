@@ -97,6 +97,10 @@ export const SECTIONS = [
       { key: 'playback.fadeBlackSeconds', label: 'Fade to black time', type: 'number', unit: 's', min: 0, max: 30, step: 0.1, default: 2 },
       { key: 'playback.speedStep', label: 'Speed key step', type: 'number', unit: '×', min: 0.01, max: 1, step: 0.01, default: 0.1 },
       { key: 'playback.dimStep', label: 'Dimmer key step', type: 'number', unit: '%', min: 1, max: 50, step: 1, default: 10 },
+      { key: 'playback.prewarm', label: 'Load the next cue early', type: 'bool', default: true,
+        help: 'While a cue holds, prepare the next one so Go starts without a stall. Uses a little more graphics memory.' },
+      { key: 'playback.keepRendering', label: 'Keep rendering when this window is hidden', type: 'bool', default: true,
+        help: 'Projector windows, recordings and network outputs keep moving when the studio is minimised or covered.' },
     ],
   },
   {
@@ -154,7 +158,8 @@ export const SECTIONS = [
     description:
       'The flash limiter is on by default. It caps the strobe and softens any sudden full-picture brightness swings so the output stays at or under the chosen number of flashes per second, following photosensitive-epilepsy guidance (three per second). It is an aid, not a guarantee: check content before showing it to an audience.',
     items: [
-      { key: 'safety.limiter', label: 'Flash limiter', type: 'bool', default: true },
+      { key: 'safety.limiter', label: 'Flash limiter', type: 'bool', default: true,
+        help: 'Softens rapid full-screen brightness flashes. It measures overall brightness, so it reduces risk but cannot guarantee safety: small flashing areas and saturated red flashes can still get through.' },
       { key: 'safety.maxFlashes', label: 'Maximum flashes per second', type: 'number', unit: '/s', min: 1, max: 3, step: 1, default: 3 },
       { key: 'safety.threshold', label: 'Brightness change counted as a flash', type: 'range', min: 0.05, max: 0.5, step: 0.01, default: 0.1, unit: '%' },
       { key: 'strobe.mode', label: 'Strobe style', type: 'select', default: 'white',
@@ -429,4 +434,13 @@ export function tapTempo(taps, now) {
   const avg = gaps.reduce((a, b) => a + b, 0) / gaps.length;
   const bpm = Math.round((60000 / avg) * 10) / 10;
   return { taps: recent, bpm: bpm >= 20 && bpm <= 300 ? bpm : null };
+}
+
+// Keyboard focus rules shared by shortcuts and Learn.
+export const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+// True for fields where keys type text or choose options, so shortcuts stay out of the way.
+export function typingTarget(t) {
+  if (t?.closest?.('textarea,select,[contenteditable]:not([contenteditable="false"])')) return true;
+  const input = t?.closest?.('input');
+  return !!input && !['range', 'checkbox', 'radio', 'button', 'color', 'file', 'submit', 'reset'].includes(input.type);
 }

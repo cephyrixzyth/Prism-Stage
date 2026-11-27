@@ -28,6 +28,7 @@ import { createLocalStage } from './local-stage.js';
 import { mountSettingsPage } from './settings-page.js';
 import { createPerformance } from './performance.js';
 import { createTabPresence } from './tab-presence.js';
+import { createFrameClock } from './frame-clock.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -59,6 +60,10 @@ const preview = $('program'),
   mixer = createMixer(preview);
 const settings = createSettings();
 const presence = createTabPresence();
+// Keeps rendering (and feeding projector windows) while the studio window is hidden.
+const frameClock = createFrameClock((stamp) => animate(stamp), {
+  enabled: () => settings.get('playback.keepRendering'),
+});
 const PAGE_KEY = 'prism-stage.page';
 const signal = createInput($('audio-player'), () => {
   syncInput();
@@ -292,8 +297,58 @@ function create(scene, size, c) {
     throw e;
   }
 }
-function selectScene(scene, controls = DEFAULTS, fade = state.fade) {
-  const deck = create(scene, state.resolution, controls);
+// ── Next-cue warm-up ────────────────────────────────────────────────────
+// Building a deck creates a WebGL context and compiles shaders, which can stall
+// the program (and every output) for a few hundred milliseconds. While a cue
+// holds, the next cue's deck is built in idle time so that Go is instant.
+let prepared = null,
+  prepareTask = 0;
+const deckKey = (scene, controls) =>
+  scene.id + '|' + state.resolution + '|' + JSON.stringify(controls || DEFAULTS);
+function dropPrepared() {
+  prepared?.deck.dispose();
+  prepared = null;
+  $('next-up').hidden = true;
+}
+function takePrepared(scene, controls) {
+  if (!prepared) return null;
+  const match = prepared.key === deckKey(scene, controls) ? prepared.deck : null;
+  if (match) prepared = null;
+  else dropPrepared();
+  $('next-up').hidden = true;
+  return match;
+}
+function warmNextCue() {
+  if (prepareTask || cueIndex < 0 || !state.playing || !settings.get('playback.prewarm')) return;
+  const cue = state.cues[cueIndex];
+  if (!cue || cueElapsed < 1.5 || (!cueHeld && cue.seconds - cueElapsed < 0.4)) return;
+  if (prepared?.from === cueNavigation) return;
+  const proposal = nextNavigation(cueNavigation, state.cues.length, state.cueOrder, 1);
+  const nextCue = proposal && state.cues[proposal.current],
+    scene = nextCue && sceneById(nextCue.scene);
+  if (!scene) return;
+  const key = deckKey(scene, nextCue.controls);
+  const from = cueNavigation;
+  const run = () => {
+    prepareTask = 0;
+    if (from !== cueNavigation || cueIndex < 0) return;
+    dropPrepared();
+    try {
+      prepared = { key, deck: create(scene, state.resolution, nextCue.controls), from, navigation: proposal };
+    } catch {
+      return; // The take will report the error.
+    }
+    const frame = $('next-up-frame');
+    frame.getContext('2d').drawImage(prepared.deck.canvas, 0, 0, frame.width, frame.height);
+    $('next-up-name').textContent = 'Cue ' + (proposal.current + 1) + ' · ' + scene.name;
+    $('next-up').hidden = false;
+  };
+  prepareTask = window.requestIdleCallback
+    ? requestIdleCallback(run, { timeout: 1500 })
+    : setTimeout(run, 50);
+}
+function selectScene(scene, controls = DEFAULTS, fade = state.fade, ready = null) {
+  const deck = ready || takePrepared(scene, controls) || create(scene, state.resolution, controls);
   mixer.take(deck, state.playing ? fade : 0);
   if (scene.factory) factoryScenes.set(scene.id, scene);
   state.scene = scene.id;
@@ -310,6 +365,7 @@ function selectScene(scene, controls = DEFAULTS, fade = state.fade) {
   changed();
 }
 function stopSequence() {
+  dropPrepared();
   showClock.disarm();
   cueIndex = -1;
   cueElapsed = 0;
@@ -328,7 +384,11 @@ function takeCue(index, fade = state.fade, navigation = startNavigation(index), 
   syncSequence();
 }
 function stepCue(direction, fade = state.fade) {
-  const next = nextNavigation(cueNavigation, state.cues.length, state.cueOrder, direction);
+  // Use the warmed-up proposal so a shuffled show plays the cue that was prepared.
+  const next =
+    direction > 0 && prepared?.from === cueNavigation && prepared.navigation
+      ? prepared.navigation
+      : nextNavigation(cueNavigation, state.cues.length, state.cueOrder, direction);
   if (next) takeCue(next.current, fade, next);
 }
 function syncSequence() {
@@ -1077,6 +1137,7 @@ function bind() {
       perf?.dispose();
       settings.flush();
       presence.stop();
+      frameClock.dispose();
     }
   });
 }
@@ -1131,6 +1192,7 @@ function animate(stamp) {
     remote?.renderFrame();
     recording?.render();
     if (meterAge > 0.12) {
+      warmNextCue();
       showClock.tick(stamp);
       levelMeter(a.level);
       $('clock').textContent = clockString(time);
@@ -1144,7 +1206,6 @@ function animate(stamp) {
     syncPlay();
     notify('Playback paused. ' + e.message);
   }
-  requestAnimationFrame(animate);
 }
 async function start() {
   let stored = null;
@@ -1209,14 +1270,18 @@ async function start() {
       dirty = true;
     },
     catalog,
-    makeDeck: (id) => create(sceneById(id), state.resolution, DEFAULTS),
-    takeScene(id) {
+    makeDeck: (id, controls) => create(sceneById(id), state.resolution, controls || DEFAULTS),
+    // Deck B goes live as it is: the running deck is handed over, not rebuilt.
+    takeScene(id, deck = null, controls = DEFAULTS) {
       const scene = sceneById(id);
       if (!scene) throw new Error('That scene is no longer in this show.');
-      selectScene(scene, DEFAULTS, 0);
+      const fits = deck && deck.canvas.width === FORMATS[state.resolution][0] && deck.canvas.height === FORMATS[state.resolution][1];
+      if (deck && !fits) deck.dispose();
+      selectScene(scene, controls, 0, fits ? deck : null);
       stopSequence();
     },
     currentScene: () => state.scene,
+    currentControls: () => ({ ...state.controls }),
     sceneName: (id) => sceneById(id)?.name || '',
     setControl,
   });
@@ -1311,6 +1376,6 @@ async function start() {
   // has referenced for the grace period.
   addClipReferences(() => (projection ? showObject() : null));
   scheduleClipGarbageCollection();
-  requestAnimationFrame(animate);
+  frameClock.start();
 }
 start().catch((e) => notify('Studio startup failed. ' + e.message));
