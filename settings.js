@@ -3,6 +3,7 @@ import { gamepadSettings } from './gamepad.js';
 // Studio preferences belong to this computer, not to a show file. They live in
 // their own storage slot so show autosave, export and import never touch them.
 export const SETTINGS_KEY = 'prism-stage.settings.v1';
+const HOST = /^$|^[A-Za-z0-9.-]{1,120}$/;
 
 const fits = [
   ['contain', 'Fit inside (letterbox)'],
@@ -335,6 +336,45 @@ export const SECTIONS = [
       ...ACTIONS.map(([id, label, key]) => ({ key: 'keys.' + id, label, type: 'key', default: key })),
     ],
   },
+  {
+    id: 'connections',
+    title: 'Remote control and OSC',
+    description:
+      'Drive the show from TouchOSC, a lighting desk, a DAW, Stream Deck (through Bitfocus Companion) or a phone. These need the studio to be running from launch.py on this computer.',
+    items: [
+      { key: 'bridge.oscEnabled', label: 'Listen for OSC', type: 'bool', default: false,
+        help: 'Addresses start with /prism, for example /prism/go, /prism/macro/1 0.5 or /prism/set/look.dimmer 0.8.' },
+      { key: 'bridge.oscPort', label: 'OSC input port', type: 'number', min: 1024, max: 65535, step: 1, default: 9000 },
+      { key: 'bridge.oscOutHost', label: 'Send OSC feedback to', type: 'text', default: '', max: 120, pattern: HOST,
+        placeholder: 'IP address, blank for none', invalid: 'Enter an IP address or host name.',
+        help: 'Scene, cue, tempo, dimmer and macro values are sent here when they change.' },
+      { key: 'bridge.oscOutPort', label: 'OSC feedback port', type: 'number', min: 1, max: 65535, step: 1, default: 9001 },
+      { key: 'bridge.remoteEnabled', label: 'Phone and tablet remote', type: 'bool', default: false,
+        help: 'Opens a control page for devices on the same network. Anyone on the network who knows the PIN can run the show.' },
+      { key: 'bridge.remotePort', label: 'Remote port', type: 'number', min: 1024, max: 65535, step: 1, default: 4864 },
+      { key: 'bridge.pin', label: 'Remote PIN', type: 'text', default: '', max: 12, pattern: /^(\d{4,12})?$/,
+        placeholder: 'Blank uses a new PIN each launch', invalid: 'Use 4 to 12 digits.' },
+      { key: 'bridge.previewFps', label: 'Picture on the remote', type: 'select', default: '2',
+        options: [['0', 'Off'], ['1', '1 frame a second'], ['2', '2 frames a second'], ['5', '5 frames a second']] },
+    ],
+  },
+  {
+    id: 'lights',
+    title: 'Lights (DMX)',
+    description:
+      'Send colours from the picture to DMX lights and LED strips over Art-Net or sACN. Add fixtures below and choose where on the picture each one takes its colour from.',
+    items: [
+      { key: 'dmx.enabled', label: 'Send to lights', type: 'bool', default: false },
+      { key: 'dmx.protocol', label: 'Protocol', type: 'select', default: 'artnet',
+        options: [['artnet', 'Art-Net'], ['sacn', 'sACN (E1.31)']] },
+      { key: 'dmx.host', label: 'Send to address', type: 'text', default: '', max: 120, pattern: HOST,
+        placeholder: 'Blank: broadcast (Art-Net) or multicast (sACN)', invalid: 'Enter an IP address or host name.' },
+      { key: 'dmx.fps', label: 'Updates per second', type: 'number', min: 1, max: 44, step: 1, default: 30 },
+      { key: 'dmx.master', label: 'Lights master level', type: 'range', min: 0, max: 1, step: 0.01, default: 1, unit: '%' },
+      { key: 'dmx.smoothing', label: 'Colour smoothing', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0.3, unit: '%',
+        help: 'Softens fast flicker on lights. The flash limiter still applies to the picture they sample.' },
+    ],
+  },
 ];
 
 export const ITEMS = new Map(SECTIONS.flatMap((s) => s.items.map((item) => [item.key, { ...item, section: s.id }])));
@@ -365,6 +405,10 @@ export function coerce(key, value) {
       return typeof value === 'string' && COLOR.test(value) ? value.toLowerCase() : undefined;
     case 'key':
       return value === '' || (typeof value === 'string' && KEY.test(value)) ? value : undefined;
+    case 'text':
+      return typeof value === 'string' && value.length <= (item.max || 160) && (!item.pattern || item.pattern.test(value.trim()))
+        ? value.trim()
+        : undefined;
     case 'display':
     case 'hidden':
       return typeof value === 'string' && value.length <= 160 ? value : undefined;
