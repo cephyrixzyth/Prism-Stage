@@ -20,12 +20,21 @@ import { icon, mountIcons } from './icons.js';
 import { mountShowClock } from './show-clock.js';
 import { nextNavigation, startNavigation } from './cue-navigation.js';
 import { defaultNetworkSettings } from './network-stream.js';
-import { addClipReferences, scheduleClipGarbageCollection } from './media-assets.js';
+import {
+  addClipReferences,
+  collectHashes,
+  getClipRecord,
+  scheduleClipGarbageCollection,
+  snapshotStore,
+  storeClip,
+} from './media-assets.js';
+import { isZip, packShow, unpackShow } from './show-package.js';
+import { armPersistence } from './storage-health.js';
 import { onFrameRequest } from './frame-request.js';
 import { createAutosave } from './autosave.js';
 import { createSettings, createAudioShaper, SETTINGS_KEY } from './settings.js';
 import { createLocalStage } from './local-stage.js';
-import { mountSettingsPage } from './settings-page.js';
+import { mountSettingsPage, applyPendingRig } from './settings-page.js';
 import { createPerformance } from './performance.js';
 import { createTabPresence } from './tab-presence.js';
 import { createFrameClock } from './frame-clock.js';
@@ -33,6 +42,7 @@ import { createFrameClock } from './frame-clock.js';
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
 const autosave = createAutosave(storageKey, {
+  overflow: snapshotStore,
   describe(raw) {
     try {
       const name = JSON.parse(raw)?.name;
@@ -154,6 +164,10 @@ function persist(options) {
       notify(
         'Another tab had saved a different version of this show. It was kept: use Restore previous to switch back.',
       );
+    } else if (result === 'saved-lost') {
+      notify(
+        'Another tab had saved a different version of this show, and browser storage had no room to keep it. Check Settings › Storage & backup.',
+      );
     }
     if (result !== 'clean') {
       savedElsewhereNoted = false;
@@ -168,10 +182,15 @@ function persist(options) {
     return false;
   }
 }
-function changed() {
+// Live moves (sliders, macros, MIDI) save after a longer pause, in idle time, so
+// a large show is not rewritten mid-gesture. Leaving the page still saves at once.
+function changed({ live = false } = {}) {
   autosave.touch();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(persist, 350);
+  saveTimer = setTimeout(
+    () => (live && window.requestIdleCallback ? requestIdleCallback(() => persist(), { timeout: 2000 }) : persist()),
+    live ? 1500 : 350,
+  );
 }
 function syncRecovery() {
   const button = $('recover'),
@@ -220,6 +239,39 @@ async function openShow(raw, rev, { recovering = false } = {}) {
         : ''),
   );
   return true;
+}
+// Export: a show that uses local video clips is saved as a package with the
+// clips inside, so it opens elsewhere without relinking. Others stay plain JSON.
+async function exportShow({ media = 'auto' } = {}) {
+  persist();
+  const text = JSON.stringify(showObject());
+  const hashes = [...collectHashes([text])];
+  if (media === 'never' || !hashes.length) {
+    if (media === 'always') notify('This show uses no local video clips, so it was exported as a plain show file.');
+    download(new Blob([text], { type: 'application/json' }), filename() + '.prism.json');
+    return;
+  }
+  notify('Packaging the show with its video clips…');
+  const { blob, clips, missing } = await packShow(text, hashes, getClipRecord);
+  if (!clips) {
+    download(new Blob([text], { type: 'application/json' }), filename() + '.prism.json');
+    return notify('Exported the show. Its video clips are not stored in this browser, so they were not included.');
+  }
+  download(blob, filename() + '.prismshow.zip');
+  notify(
+    'Exported the show with ' + clips + (clips === 1 ? ' video clip.' : ' video clips.') +
+      (missing.length ? ' ' + missing.length + ' referenced clip(s) are not stored here and were left out.' : ''),
+  );
+}
+async function openPackage(file, rev) {
+  notify('Opening the show package…');
+  const { showText, clips, failed } = await unpackShow(file, (clip, hash) => storeClip(clip, hash));
+  if (rev !== showRevision) return;
+  if (await openShow(showText, rev))
+    notify(
+      'Opened ' + $('show-name').value + ' with ' + clips + (clips === 1 ? ' video clip.' : ' video clips.') +
+        (failed.length ? ' Could not store: ' + failed.join('; ') : ''),
+    );
 }
 function syncName() {
   $('show-name').style.width = Math.max(5, Math.min(30, $('show-name').value.length + 1)) + 'ch';
@@ -553,7 +605,7 @@ function initParams() {
       mixer.active.controls = { ...state.controls };
       dirty = true;
       syncParameters();
-      changed();
+      changed({ live: true });
     };
     box.append(title, range);
     $('parameters').append(box);
@@ -691,7 +743,7 @@ function setControl(name, value) {
   mixer.active.controls = { ...state.controls };
   dirty = true;
   syncParameters();
-  changed();
+  changed({ live: true });
 }
 function cueAction(direction, fade) {
   if (!state.cues.length) return notify('Add cues in the Cue list first.');
@@ -1044,13 +1096,7 @@ function bind() {
   };
   $('import').onclick = () => $('preset-file').click();
   bindFile($('preset-file'), loadPreset);
-  $('save').onclick = () => {
-    persist();
-    download(
-      new Blob([JSON.stringify(showObject())], { type: 'application/json' }),
-      filename() + '.prism.json',
-    );
-  };
+  $('save').onclick = () => exportShow().catch((e) => notify('Export failed. ' + e.message));
   $('cue-example').onchange = async () => {
     const field = $('cue-example'), id = field.value;
     if (!id) return;
@@ -1066,6 +1112,7 @@ function bind() {
   };
   $('open').onclick = () => $('show-file').click();
   bindFile($('show-file'), async (file, rev) => {
+    if (await isZip(file)) return openPackage(file, rev);
     if (file.size > MAX_SHOW) throw new Error('Maximum show file size is 8 MiB.');
     await openShow(await file.text(), rev);
   });
@@ -1074,7 +1121,9 @@ function bind() {
     if (!copy) return syncRecovery();
     const rev = ++showRevision;
     try {
-      await openShow(copy.raw, rev, { recovering: true });
+      const raw = copy.raw ?? (await autosave.recoveryText());
+      if (raw == null) throw new Error('The copy is no longer in browser storage.');
+      await openShow(raw, rev, { recovering: true });
     } catch (e) {
       if (rev === showRevision) notify('The previous show could not be opened. ' + e.message);
     }
@@ -1208,6 +1257,8 @@ function animate(stamp) {
   }
 }
 async function start() {
+  // A rig file imported before the last reload is applied before the panels read it.
+  if (applyPendingRig()) setTimeout(() => notify('Rig file applied: macros, snapshots and MIDI mappings are loaded.'), 500);
   let stored = null;
   try {
     stored = autosave.load();
@@ -1325,7 +1376,18 @@ async function start() {
       record: () => $('record-program').click(),
     },
   });
-  settingsPage = mountSettingsPage($('settings-page'), { settings, local, notify, download });
+  settingsPage = mountSettingsPage($('settings-page'), {
+    settings,
+    local,
+    notify,
+    download,
+    exportShow: () => exportShow({ media: 'always' }),
+    clearRecovery() {
+      autosave.discardRecovery();
+      syncRecovery();
+    },
+  });
+  armPersistence();
   if (!location.hash.slice(1)) {
     // A reloaded tab returns to its own page. A new tab only reopens the last page
     // when no other studio tab is open, so two tabs never land in the same draft.

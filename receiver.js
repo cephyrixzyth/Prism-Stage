@@ -37,6 +37,18 @@ function interrupt(record) {
   record.playout.clear();
   blank();
 }
+// Immediate mode asks the browser for its smallest jitter buffer; a requested
+// delay is handled by the playout scheduler instead.
+function tuneReceiver(record) {
+  const receiver = record.rtpReceiver;
+  if (!receiver) return;
+  try {
+    if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = record.settings?.delay ? null : 0;
+    else if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = record.settings?.delay ? null : 0;
+  } catch {
+    /* Older browsers keep their default buffering. */
+  }
+}
 function reset(message) {
   const old = session;
   session = null;
@@ -98,6 +110,7 @@ function applyMessage(record, text) {
     try {
       record.settings = validateNetworkSettings(msg);
       record.playout.clear();
+      tuneReceiver(record);
       el('stream-profile').textContent = 'Requested · ' + describeSettings(record.settings);
     } catch {
       /* Keep the last accepted stream settings. */
@@ -241,6 +254,7 @@ async function begin() {
     peer.ontrack = (event) => {
       if (session !== record || event.track.kind !== 'video') return;
       record.rtpReceiver = event.receiver;
+      tuneReceiver(record);
       video.srcObject = event.streams[0] || new MediaStream([event.track]);
       video.play().catch(() => {
         status.textContent = 'Choose Project fullscreen to start video playback.';

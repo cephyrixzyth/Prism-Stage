@@ -767,3 +767,16 @@ html.learning .learn-pending {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+/* Settings: storage & backup */
+.st-storage-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--muted);
+  display: grid;
+  gap: 2px;
+}
+#storage-local-meter {
+  width: 140px;
+}

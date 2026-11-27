@@ -1,4 +1,8 @@
 const STORE = 'clips';
+// Version 2 adds a store for large show snapshots (recovery copies that do not
+// fit in localStorage), so the two can share one database connection.
+const SNAPSHOTS = 'snapshots';
+const DB_VERSION = 2;
 const cache = new Map();
 const events = new EventTarget();
 const referenceSources = new Set();
@@ -15,16 +19,25 @@ function openDatabase() {
   connection = new Promise((resolve, reject) => {
     let request;
     try {
-      request = indexedDB.open('prism-stage-local-media', 1);
+      request = indexedDB.open('prism-stage-local-media', DB_VERSION);
     } catch {
       reject(new Error('Local video storage is unavailable in this browser.'));
       return;
     }
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'hash' });
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'hash' });
+      if (!db.objectStoreNames.contains(SNAPSHOTS)) db.createObjectStore(SNAPSHOTS);
+    };
     request.onsuccess = () => {
       const db = request.result;
       db.onversionchange = () => {
         db.close();
+        connection = null;
+      };
+      // The browser can close the database on its own (storage cleared, disk
+      // trouble). Drop the dead connection so the next request reopens it.
+      db.onclose = () => {
         connection = null;
       };
       resolve(db);
@@ -39,11 +52,21 @@ function openDatabase() {
   });
   return connection;
 }
-async function storage(mode, operation) {
+async function storage(mode, operation, store = STORE, retry = true) {
   const db = await openDatabase();
+  let tx;
+  try {
+    tx = db.transaction(store, mode);
+  } catch (e) {
+    // A connection closed under us: reopen once.
+    if (retry && e?.name === 'InvalidStateError') {
+      connection = null;
+      return storage(mode, operation, store, false);
+    }
+    throw new Error('The browser could not open local media storage.');
+  }
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode),
-      request = operation(tx.objectStore(STORE));
+    const request = operation(tx.objectStore(store));
     let result;
     request.onsuccess = () => {
       result = request.result;
@@ -291,6 +314,16 @@ export async function prepareClip(asset) {
   keep(asset.hash, source);
   return source;
 }
+export async function getClipRecord(hash) {
+  return (await storage('readonly', (store) => store.get(hash))) || null;
+}
+// Large text snapshots (show recovery copies) that do not fit in localStorage.
+export const snapshotStore = {
+  put: (key, text) => storage('readwrite', (store) => store.put(text, key), SNAPSHOTS),
+  get: (key) => storage('readonly', (store) => store.get(key), SNAPSHOTS),
+  delete: (key) => storage('readwrite', (store) => store.delete(key), SNAPSHOTS),
+  values: () => storage('readonly', (store) => store.getAll(), SNAPSHOTS),
+};
 export function onClipStored(handler) {
   events.addEventListener('stored', handler);
   return () => events.removeEventListener('stored', handler);
@@ -365,9 +398,13 @@ async function removeClips(hashes) {
 }
 // Sweep clips nothing has referenced for graceMs. Safe to call from several
 // tabs: each delete re-checks references inside this call.
+// Snapshots kept in IndexedDB reference clips too; unreadable means keep everything.
+async function snapshotHashes(into) {
+  return collectHashes(await snapshotStore.values(), into);
+}
 export async function collectClipGarbage({ now = Date.now(), graceMs = CLIP_GRACE_MS } = {}) {
   const stored = await storage('readonly', (store) => store.getAllKeys());
-  const referenced = referencedHashes();
+  const referenced = await snapshotHashes(referencedHashes());
   const plan = planClipSweep({ stored, referenced, ledger: readLedger(), now, graceMs });
   await removeClips(plan.remove);
   try {
@@ -382,7 +419,7 @@ export async function collectClipGarbage({ now = Date.now(), graceMs = CLIP_GRAC
 export async function discardClip(hash) {
   let referenced;
   try {
-    referenced = referencedHashes();
+    referenced = await snapshotHashes(referencedHashes());
   } catch {
     return false;
   }
