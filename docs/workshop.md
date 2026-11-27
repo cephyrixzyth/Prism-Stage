@@ -38,3 +38,7 @@ Each track also takes a bass, mid, treble or overall level signal. Depth is a fr
 **Export artwork** writes a portable native composition. **Export show** includes the scene library, sources, cue timings, master format, output crops and projector calibration. Keep original video clips with the show and relink them on a new machine. The workspace and its draft are saved separately to this browser when storage is available. Export before moving machines or clearing site data.
 
 The supplied **Twin Arch** example is a three-cue show with a Dual HD master and two projector crops with 12% overlap. Download the example, then choose Open show. In Projection, calibrate each output for the installation. [Download Twin Arch](../examples/twin-arch.prism.json)
+
+## Render a music video
+
+Open **Animation render queue**, choose **Choose song…** and pick an audio file. Set the long edge and frame rate. **From** and **To** count seconds into the song; leave **To** empty for the whole song. **Queue music video** renders each frame at a fixed time while the song is analysed at that same instant, using the analysis settings from *Settings › Audio analysis*. Feedback and simulations evolve from the start of the song, even when the range starts later. The result is a WebM file with VP9 (or VP8) video and Opus sound, up to 15 minutes long. It needs a browser with WebCodecs encoding, such as Chrome or Edge.

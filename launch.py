@@ -10,6 +10,8 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
+from bridge import Hub, StudioApi
+
 ROOT = pathlib.Path(__file__).resolve().parent
 
 # Only runtime assets are served. Everything else under the checkout (.git,
@@ -54,9 +56,15 @@ def runtime_asset(url_path):
         return None
     return resolved
 
-class StudioHandler(http.server.SimpleHTTPRequestHandler):
+class StudioHandler(StudioApi, http.server.SimpleHTTPRequestHandler):
     server_version = "PrismStage/1"
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js":"text/javascript", ".mjs":"text/javascript", ".webp":"image/webp"}
+    def do_GET(self):
+        if not self.handle_api("GET"):
+            super().do_GET()
+    def do_POST(self):
+        if not self.handle_api("POST"):
+            self.send_error(404, "Not found")
     def send_head(self):
         if runtime_asset(self.path) is None:
             self.send_error(404, "Not found")
@@ -98,6 +106,7 @@ def main():
             return 0
         print(f"Cannot serve {url} ({exc}). Choose another port using --port.",file=sys.stderr)
         return 1
+    StudioApi.hub = Hub(args.port)
     if not args.no_browser:
         threading.Timer(.25,lambda:webbrowser.open(url)).start()
     print("Prism Stage is ready at "+url+"  |  Ctrl+C stops the server.",flush=True)
@@ -105,6 +114,8 @@ def main():
         with server: server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        StudioApi.hub.close()
     return 0
 
 if __name__=="__main__":

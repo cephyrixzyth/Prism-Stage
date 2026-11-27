@@ -17,7 +17,8 @@ import {
   readShow,
 } from './project.js';
 import { icon, mountIcons } from './icons.js';
-import { mountShowClock } from './show-clock.js';
+import { mountShowClock, locateCue } from './show-clock.js';
+import { mountCueTimeline } from './cue-timeline.js';
 import { nextNavigation, startNavigation } from './cue-navigation.js';
 import { defaultNetworkSettings } from './network-stream.js';
 import {
@@ -34,7 +35,10 @@ import { onFrameRequest } from './frame-request.js';
 import { createAutosave } from './autosave.js';
 import { createSettings, createAudioShaper, SETTINGS_KEY } from './settings.js';
 import { createLocalStage } from './local-stage.js';
-import { mountSettingsPage, applyPendingRig } from './settings-page.js';
+import { mountSettingsPage, applyPendingRig, addSettingsPanel } from './settings-page.js';
+import { createBridge, routeCommand } from './bridge-client.js';
+import { mountBridgeStatus, mountLights, mountProjectors } from './connections-ui.js';
+import { TARGET as PERF_TARGET } from './performance-model.js';
 import { createPerformance } from './performance.js';
 import { createTabPresence } from './tab-presence.js';
 import { createFrameClock } from './frame-clock.js';
@@ -50,6 +54,7 @@ import { mountTextOverlay } from './text-overlay-ui.js';
 import { createPerfHud, scaledSize } from './perf-hud.js';
 import { mountLtcInput } from './ltc-input.js';
 import { createGamepad } from './gamepad.js';
+import { ACTIONS as KEY_ACTIONS } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -147,7 +152,7 @@ let modulated = false;
 let audioControls;
 const takes = createTakeScheduler();
 const marks = createSceneMarks();
-let marksUi, masterFx, textUi, hud, gamepad;
+let marksUi, masterFx, textUi, hud, gamepad, bridge;
 let cueFadeSeconds = 0;
 // Media that finishes loading or seeking while paused needs one more program frame.
 onFrameRequest(() => {
@@ -171,6 +176,46 @@ const showClock = mountShowClock({
     updateCountdown();
   },
 });
+// Timeline on the Cue list page: locate, take and change holds by pointer.
+function mountTimeline() {
+  mountCueTimeline($('cue-timeline'), {
+    cues: () => state.cues,
+    position: () => ({ index: cueIndex, elapsed: cueElapsed }),
+    cueName: (i) => state.cues[i]?.label || sceneById(state.cues[i]?.scene)?.name || '',
+    locate(seconds) {
+      const hit = locateCue(state.cues, seconds);
+      if (!hit) return;
+      try {
+        if (!state.playing) togglePlay();
+        if (cueIndex !== hit.index) takeCue(hit.index, 0, startNavigation(hit.index));
+        mixer.active.locate(time, hit.elapsed);
+        dirty = true;
+        cueElapsed = hit.elapsed;
+        updateCountdown();
+      } catch (e) {
+        notify(e.message);
+      }
+    },
+    take(i) {
+      try {
+        if (!state.playing) togglePlay();
+        takeCue(i);
+      } catch (e) {
+        notify(e.message);
+      }
+    },
+    setSeconds(i, seconds, done) {
+      const c = state.cues[i];
+      if (!c) return;
+      c.seconds = seconds;
+      if (done) {
+        renderCues();
+        changed();
+      }
+    },
+    notify,
+  });
+}
 const thumbCache = new Map();
 function notify(message) {
   const el = $('notice');
@@ -1650,6 +1695,8 @@ async function start() {
       syncRecovery();
     },
   });
+  mountConnections();
+  mountTimeline();
   armPersistence();
   if (!location.hash.slice(1)) {
     // A reloaded tab returns to its own page. A new tab only reopens the last page
@@ -1705,6 +1752,96 @@ async function start() {
   frameClock.start();
   // Tests and automation wait for this instead of guessing from the DOM.
   document.documentElement.dataset.studio = 'ready';
+}
+// Remote control (OSC, REST, phone), DMX lights and projectors, all through launch.py.
+function remoteScenes() {
+  const all = catalog();
+  let list = marks.active ? marks.playlist(marks.active).map(sceneById).filter(Boolean) : [];
+  if (!list.length) list = all.filter((p) => (marks.get(p.id).rating || 0) >= 3);
+  if (!list.length) list = state.cues.map((c) => sceneById(c.scene)).filter(Boolean);
+  const seen = new Set();
+  return list
+    .filter((p) => !seen.has(p.id) && seen.add(p.id))
+    .slice(0, 48)
+    .map((p) => ({ id: p.id, name: p.name }));
+}
+function bridgeState() {
+  const v = perf.values();
+  return {
+    show: $('show-name').value,
+    scene: sceneById(state.scene)?.name || '',
+    sceneId: state.scene,
+    cue: $('cue-status').textContent,
+    cueIndex,
+    cues: state.cues.slice(0, 99).map((c, i) => c.label || sceneById(c.scene)?.name || 'Cue ' + (i + 1)),
+    playing: state.playing,
+    blackout: state.blackout,
+    frozen: local.frozen,
+    bpm: Math.round(v['tempo.bpm'] * 10) / 10,
+    autopilot: v['tempo.autopilot'],
+    strobe: perf.strobing(),
+    dimmer: Math.round(v['look.dimmer'] * 1000) / 1000,
+    speed: v['playback.speed'],
+    crossfader: Math.round(perf.crossfader() * 1000) / 1000,
+    macros: perf.macros(),
+    scenes: remoteScenes(),
+    actions: KEY_ACTIONS.map(([id, label]) => ({ id, label })),
+  };
+}
+function mountConnections() {
+  const host = $('settings-page');
+  const api = {
+    actions: KEY_ACTIONS.map(([id]) => id),
+    run: (id) => local.run(id),
+    takeCue(index) {
+      if (!Number.isInteger(index) || index < 0 || index >= state.cues.length) return false;
+      if (!state.playing) togglePlay();
+      takeCue(index);
+      return true;
+    },
+    takeScene(id) {
+      const scene = sceneById(id);
+      if (!scene) return false;
+      if (!state.playing) togglePlay();
+      selectScene(scene, DEFAULTS, state.fade);
+      stopSequence();
+      return true;
+    },
+    setMacro: (i, value) => perf.setMacro(i, value),
+    targets: PERF_TARGET,
+    applyTarget: (t, value) => perf.applyTarget(t, value),
+    showText: (text) => masterFx.setText(text),
+  };
+  bridge = createBridge({
+    settings,
+    program: preview,
+    notify,
+    getState: bridgeState,
+    onCommand: (cmd) => routeCommand(cmd, api),
+  });
+  const status = addSettingsPanel(host, {
+    id: 'bridge-status',
+    title: 'Connection status',
+    description: 'What the control bridge is doing right now, and the address for your phone.',
+    before: 'connections',
+  });
+  mountBridgeStatus(status.content, { bridge, settings, notify });
+  const lights = addSettingsPanel(host, {
+    id: 'fixtures',
+    title: 'Light fixtures',
+    description:
+      'Each light takes the average colour of its square on the picture. A strip takes evenly spaced pixels between its two ends. Universe numbers are sent as entered (Art-Net usually starts at 0, sACN at 1).',
+    before: 'lights',
+  });
+  mountLights(lights.content, { settings, bridge, program: preview, notify });
+  const pj = addSettingsPanel(host, {
+    id: 'projectors',
+    title: 'Projectors (PJ-Link)',
+    description:
+      'Turn network projectors on and off and close their shutters from here. Passwords are kept on this computer and are included when you export a rig file.',
+    before: 'fixtures',
+  });
+  mountProjectors(pj.content, { bridge, notify });
 }
 start().catch((e) => {
   document.documentElement.dataset.studio = 'failed';

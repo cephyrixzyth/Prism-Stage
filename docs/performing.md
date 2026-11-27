@@ -121,6 +121,16 @@ Browsers cannot send Syphon, Spout or NDI directly, but OBS Studio can carry Pri
 
 A browser source in OBS pointing at `http://127.0.0.1:4863/output.html` does not work on its own, because projector windows are fed by the studio tab. Window capture is the reliable route.
 
+## Remote control, lights and projectors
+
+OSC, a REST API, a phone and tablet remote, DMX lights over Art-Net or sACN, and PJ-Link projector control are described in [Remote control, lights and projectors](control-bridge.md).
+
+## Music videos, GIFs and the cue timeline
+
+- **Music video.** In the Scene workshop's **Animation render queue**, choose a song and **Queue music video**. The composition is rendered frame by frame while the song is analysed at exactly the same moments, then saved as one WebM file with the sound. A slow computer gives the same result as a fast one. It needs a browser with WebCodecs encoding, such as Chrome or Edge. [Workshop](workshop.md)
+- **Animated GIFs and image sequences.** A media layer's **Animated GIF or image sequence** button turns an animated GIF, WebP or PNG, or a set of numbered stills, into a local clip that loops, trims and changes speed like video. [Media layers](media-lab.md)
+- **Cue timeline.** The Cue list shows every cue as a block on a timeline. Click to jump, double-click to take a cue, and drag a cue's right edge to change its hold. **Line up with a song** draws a song's waveform underneath. [Cue list](cue-performance.md)
+
 ## Not built yet
 
-These ideas from the review are not part of this guide: OSC and REST control with a phone remote, and BPM detection, are separate work; Ableton Link, DMX and Art-Net, Pioneer and Denon DJ sync and PJ-Link projector control need a native helper; AI camera effects, frame-accurate offline rendering and a timeline view are still open.
+Ableton Link, Syphon, Spout and NDI output (use OBS, above), Pioneer and Denon DJ sync, and AI camera effects such as background removal need native code or large models that this browser app does not include.

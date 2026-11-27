@@ -1,4 +1,6 @@
 import { frameSize } from './artwork.js';
+import { renderMusicVideo, decodeSong, musicVideoSupported } from './music-video.js';
+import { SETTINGS_KEY } from './settings.js';
 // Store PNGs directly; PNG already contains compressed image data.
 const crcTable = Uint32Array.from({ length: 256 }, (_, k) => {
   let c = k;
@@ -127,12 +129,29 @@ export async function renderSequence({
     c.width = 1;
   }
 }
+// The live analysis settings, so the render reacts like the stage does.
+function analysisOptions() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    return {
+      fftSize: Number(v['audio.fftSize']) || 1024,
+      smoothing: v['audio.analyserSmoothing'] ?? 0.68,
+      edges: [v['audio.lowCut'] || 250, v['audio.highCut'] || 2500, v['audio.topCut'] || 12000],
+      hitSensitivity: v['audio.hitSensitivity'] || 1.5,
+    };
+  } catch {
+    return {};
+  }
+}
 export function mountRenderQueue(host, { getDraft, prepare, makePlayer }) {
   host.innerHTML = `<details class="panel ws-export"><summary>Animation render queue</summary><p>Queue a snapshot of the composition as a PNG sequence. Offline renders use the authored animation with silent audio input.</p><div class="ws-fields">
  <label>Long edge (px)<select data-e="width"><option>320</option><option>640</option><option selected>1280</option><option>1920</option><option>3840</option></select></label>
  <label>Frames / second<select data-e="fps"><option>12</option><option selected>24</option><option>30</option><option>60</option></select></label>
  <label>From (s)<input type="number" data-e="from" min="0" step=".01" value="0"></label><label>To (s)<input type="number" data-e="to" min=".01" step=".01" placeholder="End"></label>
- </div><div class="ws-buttons"><button type="button" class="secondary" data-e="queue">Queue PNG sequence</button><span data-e="message" role="status"></span></div><ul data-e="jobs"></ul></details>`;
+ </div><div class="ws-buttons"><button type="button" class="secondary" data-e="queue">Queue PNG sequence</button><span data-e="message" role="status"></span></div>
+ <div class="ws-music"><p><b>Music video.</b> Choose a song to render the composition reacting to it, frame by frame, with the sound in one WebM file. From and To count seconds into the song; leave To empty for the whole song.</p>
+ <div class="ws-buttons"><label class="secondary ws-file">Choose song…<input type="file" accept="audio/*" data-e="song" hidden></label><span data-e="song-name"></span><button type="button" class="secondary" data-e="music">Queue music video</button></div></div>
+ <ul data-e="jobs"></ul></details>`;
   const q = (k) => host.querySelector('[data-e="' + k + '"]');
   let working = false,
     closed = false;
@@ -146,20 +165,19 @@ export function mountRenderQueue(host, { getDraft, prepare, makePlayer }) {
         if (!job) break;
         job.queued = false;
         try {
-          const blob = await renderSequence({
-            ...job,
-            prepare,
-            makePlayer,
-            progress: (n, total, p) => (job.info.textContent = p + ' ' + n + ' / ' + total),
-            cancelled: () => closed || job.cancel,
-          });
+          const progress = (n, total, p) => (job.info.textContent = p + ' ' + n + ' / ' + total);
+          const cancelled = () => closed || job.cancel;
+          const blob =
+            job.kind === 'music'
+              ? await renderMusicVideo({ ...job, prepare, makePlayer, analysis: analysisOptions(), progress, cancelled })
+              : await renderSequence({ ...job, prepare, makePlayer, progress, cancelled });
           if (closed) break;
           job.url = URL.createObjectURL(blob);
           const link = document.createElement('a');
           link.href = job.url;
-          link.download = job.name + '.zip';
+          link.download = job.name + (job.kind === 'music' ? '.webm' : '.zip');
           link.className = 'secondary';
-          link.textContent = 'Download ZIP';
+          link.textContent = job.kind === 'music' ? 'Download video' : 'Download ZIP';
           job.row.append(link);
           job.info.textContent = 'Ready';
         } catch (e) {
@@ -172,22 +190,50 @@ export function mountRenderQueue(host, { getDraft, prepare, makePlayer }) {
       working = false;
     }
   }
-  q('queue').onclick = () => {
+  let song = null,
+    songName = '';
+  q('song').onchange = async () => {
+    const file = q('song').files[0];
+    q('song').value = '';
+    if (!file) return;
+    q('song-name').textContent = 'Reading ' + file.name + '…';
+    try {
+      song = await decodeSong(file);
+      songName = file.name.replace(/\.[^.]+$/, '');
+      const m = Math.floor(song.duration / 60),
+        sec = Math.round(song.duration % 60);
+      q('song-name').textContent = file.name + ' · ' + m + ':' + String(sec).padStart(2, '0');
+    } catch (e) {
+      song = null;
+      q('song-name').textContent = e.message;
+    }
+  };
+  if (!musicVideoSupported()) {
+    q('music').disabled = true;
+    q('music').title = 'Needs a browser with WebCodecs video and audio encoding, such as Chrome or Edge.';
+  }
+  q('queue').onclick = () => addJob('png');
+  q('music').onclick = () => addJob('music');
+  function addJob(kind) {
     try {
       if (jobs.length >= 8) throw new Error('Remove a finished job before adding another.');
+      if (kind === 'music' && !song) throw new Error('Choose a song for the music video first.');
       const { name, model, ratio } = getDraft(),
+        limit = kind === 'music' ? song.duration : model.duration,
         from = q('from').valueAsNumber,
-        to = q('to').value === '' ? model.duration : q('to').valueAsNumber;
+        to = q('to').value === '' ? limit : q('to').valueAsNumber;
       if (
         !Number.isFinite(from) ||
         !Number.isFinite(to) ||
         from < 0 ||
         to <= from ||
-        to > model.duration
+        to > limit + 1e-6
       )
-        throw new Error('Choose a range inside the composition.');
+        throw new Error(kind === 'music' ? 'Choose a range inside the song.' : 'Choose a range inside the composition.');
       const job = {
-        name: name.replace(/[^\p{L}\p{N} _-]/gu, '') || 'Artwork',
+        kind,
+        song: kind === 'music' ? song : null,
+        name: (name.replace(/[^\p{L}\p{N} _-]/gu, '') || 'Artwork') + (kind === 'music' && songName ? ' - ' + songName.replace(/[^\p{L}\p{N} _-]/gu, '') : ''),
         model: structuredClone(model),
         ratio,
         width: +q('width').value,
@@ -214,7 +260,7 @@ export function mountRenderQueue(host, { getDraft, prepare, makePlayer }) {
         }
       };
       job.row.append(
-        job.name + ' · ' + job.width + ' px · ' + job.fps + ' fps',
+        job.name + ' · ' + job.width + ' px · ' + job.fps + ' fps' + (kind === 'music' ? ' · WebM with sound' : ''),
         job.info,
         job.cancelButton,
       );
@@ -225,7 +271,7 @@ export function mountRenderQueue(host, { getDraft, prepare, makePlayer }) {
     } catch (e) {
       q('message').textContent = e.message;
     }
-  };
+  }
   return {
     dispose() {
       closed = true;
