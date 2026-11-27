@@ -92,7 +92,8 @@ export function sourcePool(getFrame) {
         paint(source);
         source.stream = canvas.captureStream(settings.fps);
         source.track = source.stream.getVideoTracks()[0];
-        source.track.contentHint = 'detail';
+        // Visuals are moving pictures: under bandwidth pressure keep the frame rate.
+        source.track.contentHint = 'motion';
         sources.set(key, source);
       }
       source.refs++;

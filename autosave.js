@@ -12,6 +12,9 @@ export function createAutosave(
     now = () => Date.now(),
     makeStamp = () => globalThis.crypto.randomUUID(),
     describe = () => '',
+    // Optional async store ({ put, get, delete }) for a recovery copy too large
+    // for localStorage. Without it, such a copy cannot be kept.
+    overflow = null,
   } = {},
 ) {
   const metaKey = key + ':meta',
@@ -35,13 +38,16 @@ export function createAutosave(
       return null;
     }
   };
+  let pendingOverflow = null;
   function stash(raw, reason) {
     if (get(recoveryKey) === raw) return 'kept';
-    const meta = JSON.stringify({ savedAt: now(), reason, name: describe(raw) });
+    const info = { savedAt: now(), reason, name: describe(raw) };
+    const meta = JSON.stringify(info);
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         storage.setItem(recoveryKey, raw);
         storage.setItem(recoveryMetaKey, meta);
+        overflow?.delete(recoveryKey)?.catch?.(() => {});
         return 'kept';
       } catch {
         // Make room by dropping the older recovery copy, then try once more.
@@ -50,6 +56,18 @@ export function createAutosave(
           storage.removeItem(recoveryMetaKey);
         } catch {}
       }
+    }
+    if (overflow) {
+      // Too large for localStorage: keep it in IndexedDB and leave a small marker.
+      try {
+        storage.setItem(recoveryMetaKey, JSON.stringify({ ...info, where: 'overflow' }));
+        pendingOverflow = Promise.resolve(overflow.put(recoveryKey, raw)).catch(() => {
+          try {
+            storage.removeItem(recoveryMetaKey);
+          } catch {}
+        });
+        return 'kept';
+      } catch {}
     }
     return 'failed';
   }
@@ -86,24 +104,27 @@ export function createAutosave(
     },
     /**
      * Save `current` if this tab has unsaved edits (or `force` is set).
-     * Returns 'clean' (nothing to do), 'saved', or 'saved-kept' when a record
-     * from elsewhere was moved to recovery first. Throws if storage is full.
+     * Returns 'clean' (nothing to do), 'saved', 'saved-kept' when a record
+     * from elsewhere was moved to recovery first, or 'saved-lost' when there was
+     * no room to keep it. Throws if storage is full.
      */
     save(current, { force = false, edited = true } = {}) {
       if (!force && (!unsaved || current === text)) {
         if (current === text) unsaved = false;
         return 'clean';
       }
-      const meta = json(metaKey),
-        stored = get(key);
-      let kept = false;
-      if (
-        stored != null &&
-        stored !== current &&
-        (foreign || (meta?.stamp ?? null) !== known) &&
-        (foreign || meta?.edited !== false)
-      )
-        kept = stash(stored, foreign ? 'unreadable' : 'other-tab') === 'kept';
+      const meta = json(metaKey);
+      let kept = false,
+        lost = false;
+      // Only read the saved record back when it may belong to someone else:
+      // reading and comparing megabytes on every save costs frames.
+      if (foreign || ((meta?.stamp ?? null) !== known && meta?.edited !== false)) {
+        const stored = get(key);
+        if (stored != null && stored !== current) {
+          kept = stash(stored, foreign ? 'unreadable' : 'other-tab') === 'kept';
+          lost = !kept;
+        }
+      }
       const stamp = makeStamp();
       storage.setItem(key, current);
       try {
@@ -113,7 +134,7 @@ export function createAutosave(
       text = current;
       unsaved = false;
       foreign = false;
-      return kept ? 'saved-kept' : 'saved';
+      return kept ? 'saved-kept' : lost ? 'saved-lost' : 'saved';
     },
     /**
      * Move the saved record to recovery before something replaces it.
@@ -127,16 +148,29 @@ export function createAutosave(
       if (!always && !foreign && json(metaKey)?.edited === false) return 'skipped';
       return stash(stored, reason);
     },
-    /** The recovery copy, if any: { raw, savedAt, reason, name }. */
+    /**
+     * The recovery copy, if any: { raw, savedAt, reason, name }. A copy kept in
+     * the overflow store has raw === null; read it with recoveryText().
+     */
     recovery() {
       const raw = get(recoveryKey);
-      return raw == null ? null : { ...json(recoveryMetaKey), raw };
+      if (raw != null) return { ...json(recoveryMetaKey), raw };
+      const meta = json(recoveryMetaKey);
+      return overflow && meta?.where === 'overflow' ? { ...meta, raw: null } : null;
+    },
+    async recoveryText() {
+      const raw = get(recoveryKey);
+      if (raw != null) return raw;
+      if (!overflow || json(recoveryMetaKey)?.where !== 'overflow') return null;
+      await pendingOverflow;
+      return (await overflow.get(recoveryKey)) ?? null;
     },
     discardRecovery() {
       try {
         storage.removeItem(recoveryKey);
         storage.removeItem(recoveryMetaKey);
       } catch {}
+      overflow?.delete(recoveryKey)?.catch?.(() => {});
     },
   };
 }
