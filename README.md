@@ -8,6 +8,22 @@ Prism Stage is a local visual authoring, performance, and projection studio. Sta
 node --test tests/*.test.mjs
 ```
 
+Browser checks in `tests/*.cjs` run against a started studio (`python3 launch.py --no-browser`). They wait for the studio's ready marker, up to 120 s by default; set `PRISM_READY_TIMEOUT` (milliseconds) on slow machines.
+
+## Local server
+
+`launch.py` listens on loopback only and serves just the studio's runtime assets: top-level pages, scripts, styles and data, plus `docs/`, `evidence/`, `examples/`, `fonts/`, `preset-thumbs/`, `thumbs/` and `vendor/`. Git metadata, dotfiles, `tests/`, `tools/`, archived history, directory listings and any other file in the checkout return 404. A new runtime folder or file type has to be added to `RUNTIME_DIRS` or `RUNTIME_SUFFIXES` in `launch.py`.
+
+## Portable release
+
+The portable release folder holds `START HERE.html`, `SHA256SUMS.txt`, `Documentation/`, `Reference Apps/`, the editable `prism-stage/` folder and `Prism Stage.zip`. From an up-to-date, clean checkout, rebuild and verify it with:
+
+```sh
+python3 tools/build-portable.py "/path/to/Prism Stage"      # Windows: py -3 tools\build-portable.py "C:\Apps\Prism Stage"
+```
+
+This replaces `prism-stage/` with the committed files (without `docs/history/`), writes `Prism Stage.zip`, regenerates `SHA256SUMS.txt` (skipping macOS `._*` files and any Git working copy inside the folder) and checks every checksum and every local link in `START HERE.html`. Add `--check` to verify an existing copy without changing it; the shipped `prism-stage/tools/build-portable.py` can verify the release it sits in.
+
 ## Third-party materials and licensing
 
 This repository includes bundled playback libraries with their upstream MIT notices in `vendor/`. Factory artwork, example presets, fonts, and imported format samples may have separate authorship or license terms. Review `RESEARCH.md`, `docs/`, and source attribution before redistribution. No blanket license is granted for third-party materials by this project README.

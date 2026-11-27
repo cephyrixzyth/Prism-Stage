@@ -169,7 +169,7 @@ const assert = require('node:assert/strict'),
     });
     await p.waitForFunction(
       () =>
-        document.querySelector('[data-w=state]').textContent === 'Preview ready' &&
+        document.querySelector('[data-w=state]')?.textContent === 'Preview ready' &&
         !document.querySelector('[data-w=take]').disabled,
     );
     await w('take').click();

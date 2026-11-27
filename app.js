@@ -1703,5 +1703,10 @@ async function start() {
   addClipReferences(() => (projection ? showObject() : null));
   scheduleClipGarbageCollection();
   frameClock.start();
+  // Tests and automation wait for this instead of guessing from the DOM.
+  document.documentElement.dataset.studio = 'ready';
 }
-start().catch((e) => notify('Studio startup failed. ' + e.message));
+start().catch((e) => {
+  document.documentElement.dataset.studio = 'failed';
+  notify('Studio startup failed. ' + e.message);
+});

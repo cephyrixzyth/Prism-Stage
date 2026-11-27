@@ -6,14 +6,65 @@ import http.server
 import pathlib
 import sys
 import threading
+import urllib.parse
 import urllib.request
 import webbrowser
 
 ROOT = pathlib.Path(__file__).resolve().parent
 
+# Only runtime assets are served. Everything else under the checkout (.git,
+# tests, tools, the launcher, archived history, ignored or untracked files) is
+# refused, so a page on another origin probing loopback learns nothing more.
+RUNTIME_SUFFIXES = frozenset((".html",".js",".mjs",".css",".json",".webp",".svg",".png",".jpg",".jpeg",".ttf",".woff",".woff2",".zip"))
+RUNTIME_DIRS = {
+    # directory: (suffixes allowed, whether subfolders are served)
+    "docs": (frozenset((".md",".webp",".png",".jpg",".jpeg",".svg")), False),
+    "evidence": (frozenset((".webp",".png",".jpg",".jpeg",".svg",".json")), False),
+    "examples": (frozenset((".json",".milk",".milk2",".flame",".png",".webp",".jpg",".jpeg")), True),
+    "fonts": (frozenset((".ttf",".woff",".woff2")), False),
+    "preset-thumbs": (frozenset((".webp",)), False),
+    "thumbs": (frozenset((".webp",)), False),
+    "vendor": (frozenset((".js",)), False),
+}
+
+def runtime_asset(url_path):
+    """Return the served file for a request path, or None when it is not a runtime asset."""
+    path = urllib.parse.unquote(urllib.parse.urlsplit(url_path).path)
+    if "\\" in path or "\0" in path:
+        return None
+    parts = [p for p in path.split("/") if p]
+    if not parts:
+        parts = ["index.html"]
+    if any(p.startswith(".") for p in parts):
+        return None
+    suffix = pathlib.PurePosixPath(parts[-1]).suffix.lower()
+    if len(parts) == 1:
+        if suffix not in RUNTIME_SUFFIXES:
+            return None
+    else:
+        rule = RUNTIME_DIRS.get(parts[0])
+        if rule is None or suffix not in rule[0] or (len(parts) > 2 and not rule[1]):
+            return None
+    target = ROOT.joinpath(*parts)
+    try:
+        resolved = target.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if not resolved.is_file() or not resolved.is_relative_to(ROOT):
+        return None
+    return resolved
+
 class StudioHandler(http.server.SimpleHTTPRequestHandler):
     server_version = "PrismStage/1"
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js":"text/javascript", ".mjs":"text/javascript", ".webp":"image/webp"}
+    def send_head(self):
+        if runtime_asset(self.path) is None:
+            self.send_error(404, "Not found")
+            return None
+        return super().send_head()
+    def list_directory(self, path):
+        self.send_error(404, "Not found")
+        return None
     def end_headers(self):
         self.send_header("Cache-Control","no-cache")
         super().end_headers()
