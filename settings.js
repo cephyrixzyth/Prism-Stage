@@ -1,3 +1,5 @@
+import { gamepadSettings } from './gamepad.js';
+
 // Studio preferences belong to this computer, not to a show file. They live in
 // their own storage slot so show autosave, export and import never touch them.
 export const SETTINGS_KEY = 'prism-stage.settings.v1';
@@ -303,6 +305,13 @@ export const SECTIONS = [
       { key: 'capture.recordBitrate', label: 'Recording quality', type: 'select', default: '0',
         options: [['0', 'Browser default'], ['4', '4 Mbit/s'], ['8', '8 Mbit/s'], ['16', '16 Mbit/s'], ['32', '32 Mbit/s'], ['64', '64 Mbit/s']] },
     ],
+  },
+  {
+    id: 'gamepad',
+    title: 'Gamepad',
+    description:
+      'A game controller works as a pocket control surface. Buttons run any shortcut action; sticks and triggers move sliders. Uses the standard layout of Xbox and PlayStation pads.',
+    items: gamepadSettings(ACTIONS),
   },
   {
     id: 'keys',

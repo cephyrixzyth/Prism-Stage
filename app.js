@@ -37,6 +37,8 @@ import { mountSceneMarks } from './scene-marks-ui.js';
 import { createMasterFx } from './master-fx.js';
 import { mountTextOverlay } from './text-overlay-ui.js';
 import { createPerfHud, scaledSize } from './perf-hud.js';
+import { mountLtcInput } from './ltc-input.js';
+import { createGamepad } from './gamepad.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -124,7 +126,7 @@ let modulated = false;
 let audioControls;
 const takes = createTakeScheduler();
 const marks = createSceneMarks();
-let marksUi, masterFx, textUi, hud;
+let marksUi, masterFx, textUi, hud, gamepad;
 let cueFadeSeconds = 0;
 // Media that finishes loading or seeking while paused needs one more program frame.
 onFrameRequest(() => {
@@ -1227,6 +1229,7 @@ function animate(stamp) {
       dirty = false;
     }
     hud?.frame(stamp, performance.now() - workStart);
+    gamepad?.poll();
     local.renderOutputs(stamp);
     projection.renderFrame();
     remote?.renderFrame();
@@ -1386,6 +1389,18 @@ async function start() {
     fx: masterFx,
     notify,
   });
+  mountLtcInput($('cue-clock-state').parentElement, {
+    receive: (clock) => showClock.receive(clock),
+    arm() {
+      const chase = $('cue-chase');
+      if (!chase.checked) {
+        chase.checked = true;
+        chase.dispatchEvent(new Event('change'));
+      }
+    },
+    notify,
+  });
+  gamepad = createGamepad({ settings, run: (id) => local.run(id), notify });
   hud = createPerfHud({ settings, host: $('monitor-screen'), program: preview, notify });
   marksUi = mountSceneMarks({
     marks,
