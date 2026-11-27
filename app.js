@@ -32,6 +32,8 @@ import { mountAudioControls } from './audio-controls.js';
 import { createMidiClock } from './tempo-clock.js';
 import { cueFade, createTakeScheduler, quantizeDelay, shouldAdvance } from './cue-timing.js';
 import { cueOptionsEditor } from './cue-options.js';
+import { MARKS_KEY, autoPool, createSceneMarks } from './scene-marks.js';
+import { mountSceneMarks } from './scene-marks-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -118,6 +120,8 @@ let projection, remote, editor, workshop, recording, midi, presetBrowser, browse
 let modulated = false;
 let audioControls;
 const takes = createTakeScheduler();
+const marks = createSceneMarks();
+let marksUi;
 let cueFadeSeconds = 0;
 // Media that finishes loading or seeking while paused needs one more program frame.
 onFrameRequest(() => {
@@ -338,6 +342,7 @@ function selectScene(scene, controls = DEFAULTS, fade = state.fade, style) {
   editor?.refresh();
   workshop?.refresh();
   perf?.sync();
+  marksUi?.sync();
   changed();
 }
 function stopSequence() {
@@ -620,7 +625,8 @@ function renderGallery() {
   const filtered = all.filter(
     (p) =>
       (!filter || p.family === filter) &&
-      (!query || (p.name + ' ' + p.family).toLowerCase().includes(query)),
+      (!query || (p.name + ' ' + p.family).toLowerCase().includes(query)) &&
+      (!marksUi || marksUi.accepts(p)),
   );
   $('scene-count').textContent = String(all.length);
   $('empty-search').hidden = filtered.length > 0;
@@ -658,6 +664,7 @@ function renderGallery() {
     return b;
   });
   $('gallery').replaceChildren(...cards);
+  marksUi?.decorate($('gallery'));
   highlight();
 }
 function refreshFamilies() {
@@ -707,8 +714,12 @@ function cueAction(direction, fade) {
   stepCue(direction, fade, { manual: true });
 }
 // Steps through the scene library in gallery order, wrapping at either end.
-function stepScene(direction, fade = state.fade) {
-  const all = catalog();
+// Autopilot passes its own fade; it then skips scenes marked "never auto-pick"
+// and follows Settings › Tempo › Autopilot pool.
+function stepScene(direction, fade) {
+  const auto = fade !== undefined;
+  if (!auto) fade = state.fade;
+  const all = auto ? autoPool(catalog(), marks, settings.get('tempo.pool')) : catalog();
   if (!all.length) return;
   const at = all.findIndex((p) => p.id === state.scene);
   const next = all[(at < 0 ? 0 : at + direction + all.length) % all.length];
@@ -1133,6 +1144,7 @@ function bind() {
       notify('This show was saved from another tab. Reload to see those changes here.');
     }
     if (e.key === SETTINGS_KEY && e.newValue) settings.adopt(e.newValue);
+    if (e.key === MARKS_KEY && e.newValue) marks.adopt(e.newValue);
   });
   window.addEventListener('pagehide', (e) => {
     if (!e.persisted) {
@@ -1324,13 +1336,49 @@ async function start() {
       },
       stepScene,
       randomScene(fade = state.fade) {
-        const all = catalog().filter((p) => p.id !== state.scene);
+        const all = autoPool(catalog(), marks, settings.get('tempo.pool')).filter((p) => p.id !== state.scene);
         if (!all.length) return;
         selectScene(all[Math.floor(Math.random() * all.length)], DEFAULTS, fade);
         stopSequence();
       },
       still: () => $('still').click(),
       record: () => $('record-program').click(),
+    },
+  });
+  marksUi = mountSceneMarks({
+    marks,
+    settings,
+    host: $('scene-marks-host'),
+    filterHost: $('family'),
+    currentScene: () => state.scene,
+    currentControls: () => ({ ...state.controls }),
+    notify,
+    refreshGallery: () => renderGallery(),
+    takeScene(id) {
+      const scene = sceneById(id);
+      if (!scene) throw new Error('That scene is not in this show.');
+      if (!state.playing) togglePlay();
+      selectScene(scene, DEFAULTS, state.fade);
+      stopSequence();
+    },
+    renderVariant(controls, target) {
+      const deck = makeDeck(sceneById(state.scene), [target.width, target.height], controls);
+      try {
+        for (let n = 0; n < 6; n++) deck.render(time + n / 30, signal.sample(time));
+        target.getContext('2d').drawImage(deck.canvas, 0, 0, target.width, target.height);
+      } finally {
+        deck.dispose();
+      }
+    },
+    takeVariant(controls) {
+      selectScene(sceneById(state.scene), controls, state.fade);
+      stopSequence();
+    },
+    addVariantCue(controls) {
+      if (state.cues.length >= 256) throw new Error('The cue list holds up to 256 entries.');
+      state.cues.push({ scene: state.scene, seconds: 20, controls: { ...controls } });
+      renderCues();
+      changed();
     },
   });
   audioControls = mountAudioControls({

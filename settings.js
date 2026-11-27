@@ -169,6 +169,9 @@ export const SECTIONS = [
         options: [['4', '4 beats (1 bar)'], ['8', '8 beats (2 bars)'], ['16', '16 beats (4 bars)'], ['32', '32 beats (8 bars)'], ['64', '64 beats (16 bars)']] },
       { key: 'tempo.mode', label: 'Autopilot picks', type: 'select', default: 'next',
         options: [['next', 'Next scene in the library'], ['random', 'A random scene'], ['cue', 'The next cue']] },
+      { key: 'tempo.pool', label: 'Autopilot and random choose from', type: 'select', default: 'all',
+        options: [['all', 'Every scene not marked "never auto-pick"'], ['rated', 'Scenes rated 3 stars or more'], ['top', '5-star scenes'], ['playlist', 'The playlist chosen on the Live stage']],
+        help: 'Mark scenes with the stars, labels and playlist buttons under the program monitor.' },
       { key: 'tempo.fade', label: 'Autopilot crossfade', type: 'select', default: 'show',
         options: [['show', 'Show crossfade'], ['0', 'Cut'], ['beat', 'One beat'], ['bar', 'One bar']] },
     ],
@@ -190,6 +193,17 @@ export const SECTIONS = [
       { key: 'strobe.rate', label: 'Strobe rate', type: 'range', min: 0.5, max: 20, step: 0.5, default: 3, unit: ' Hz' },
       { key: 'strobe.duty', label: 'Flash length', type: 'range', min: 0.05, max: 0.9, step: 0.05, default: 0.3, unit: '%' },
       { key: 'xfade.seconds', label: 'Auto crossfade time', type: 'number', unit: 's', min: 0.1, max: 60, step: 0.1, default: 3 },
+    ],
+  },
+  {
+    id: 'cues',
+    title: 'Cues',
+    description:
+      'Each cue can also have its own fade time, curve, transition, pre-wait and notes: use the gear button on its row in the Cue list.',
+    items: [
+      { key: 'cues.quantize', label: 'Go waits for', type: 'select', default: 'off',
+        options: [['off', 'Nothing (take immediately)'], ['beat', 'The next beat'], ['bar', 'The next bar']],
+        help: 'Lines manual Go presses up with the tempo on the Live stage.' },
     ],
   },
   {
