@@ -1,5 +1,6 @@
 import { buildForm, clamp, copy, element } from './lab-form.js';
 import { discardClip, embedImage, prepareClip, storeClip } from './media-assets.js';
+import { filesToClip, imageSequenceSupported } from './image-sequence.js';
 import {
   cameraStatus,
   enableCamera,
@@ -265,6 +266,50 @@ function mountEditor(host, settings, onEdit) {
   const relink = fileButton(videos, 'Relink original file', 'video/*', (file) =>
     uploadVideo(file, true),
   );
+  // Animated images and numbered stills become a WebM clip on this computer.
+  const seqBox = element('div');
+  seqBox.className = 'media-sequence';
+  const seqButton = element('button', 'Animated GIF or image sequence');
+  seqButton.type = 'button';
+  seqButton.title = 'One animated GIF, WebP or PNG, or several numbered stills (choose them all at once)';
+  const seqInput = element('input');
+  Object.assign(seqInput, { type: 'file', multiple: true, hidden: true, accept: 'image/gif,image/webp,image/png,image/apng,image/jpeg,image/avif,image/bmp' });
+  seqInput.setAttribute('aria-label', 'Animated image or image sequence');
+  const seqFps = element('input');
+  Object.assign(seqFps, { type: 'number', min: 1, max: 60, step: 1, value: 24 });
+  seqFps.setAttribute('aria-label', 'Sequence frames per second');
+  const seqLabel = element('label', 'Stills per second ');
+  seqLabel.append(seqFps);
+  let converted = null;
+  const keepConverted = element('a', 'Download converted clip');
+  keepConverted.className = 'secondary';
+  keepConverted.hidden = true;
+  seqButton.onclick = () => seqInput.click();
+  if (!imageSequenceSupported()) {
+    seqButton.disabled = true;
+    seqButton.title = 'Needs WebCodecs video encoding (Chrome or Edge).';
+  }
+  seqInput.onchange = async () => {
+    const files = [...seqInput.files];
+    seqInput.value = '';
+    if (!files.length) return;
+    const fps = Math.min(60, Math.max(1, Math.round(seqFps.valueAsNumber) || 24));
+    videoHint.textContent = 'Converting ' + (files.length === 1 ? files[0].name : files.length + ' images') + ' to a clip…';
+    try {
+      const out = await filesToClip(files, fps, (n) => (videoHint.textContent = 'Converting frame ' + n + '…'));
+      if (disposed) return;
+      if (converted) URL.revokeObjectURL(converted);
+      converted = URL.createObjectURL(out.file);
+      keepConverted.href = converted;
+      keepConverted.download = out.file.name;
+      keepConverted.hidden = false;
+      await uploadVideo(out.file, false);
+    } catch (error) {
+      if (!disposed) videoHint.textContent = error.message;
+    }
+  };
+  seqBox.append(seqButton, seqInput, seqLabel, keepConverted);
+  videos.append(seqBox);
   videos.append(videoHint);
   for (const [key, title] of [
     ['trimIn', 'Clip in (seconds)'],
