@@ -34,6 +34,9 @@ import { cueFade, createTakeScheduler, quantizeDelay, shouldAdvance } from './cu
 import { cueOptionsEditor } from './cue-options.js';
 import { MARKS_KEY, autoPool, createSceneMarks } from './scene-marks.js';
 import { mountSceneMarks } from './scene-marks-ui.js';
+import { createMasterFx } from './master-fx.js';
+import { mountTextOverlay } from './text-overlay-ui.js';
+import { createPerfHud, scaledSize } from './perf-hud.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -121,7 +124,7 @@ let modulated = false;
 let audioControls;
 const takes = createTakeScheduler();
 const marks = createSceneMarks();
-let marksUi;
+let marksUi, masterFx, textUi, hud;
 let cueFadeSeconds = 0;
 // Media that finishes loading or seeking while paused needs one more program frame.
 onFrameRequest(() => {
@@ -318,7 +321,7 @@ function filename() {
   );
 }
 function create(scene, size, c) {
-  const deck = makeDeck(scene, FORMATS[size], c);
+  const deck = makeDeck(scene, scaledSize(FORMATS[size], hud ? hud.scale : 1), c);
   try {
     deck.render(time, signal.sample(time));
     return deck;
@@ -1190,6 +1193,7 @@ function animate(stamp) {
       cueElapsed += dt;
       if (!takes.pending && shouldAdvance(state.cues[cueIndex], cueElapsed, cueFadeSeconds)) stepCue(1);
     }
+    const workStart = performance.now();
     if (state.playing) takes.tick(stamp);
     const a = signal.sample(time);
     if ((state.playing || dirty) && local.shouldRender(stamp)) {
@@ -1206,10 +1210,12 @@ function animate(stamp) {
       if (local.frozen) mixer.display(state.blackout);
       else mixer.render(time, dt, a, state.blackout);
       perf.composite(time, a, state.blackout, local.frozen, stamp);
+      masterFx?.apply(state.blackout, time, a);
       local.postProcess(state.blackout);
       perf.limit(state.blackout, stamp);
       dirty = false;
     }
+    hud?.frame(stamp, performance.now() - workStart);
     local.renderOutputs(stamp);
     projection.renderFrame();
     remote?.renderFrame();
@@ -1308,7 +1314,18 @@ async function start() {
   local = createLocalStage({
     settings,
     values: perf.values,
-    extraHandlers: perf.handlers,
+    extraHandlers: {
+      ...perf.handlers,
+      textNext: () => textUi?.next(),
+      textPrev: () => textUi?.prev(),
+      textClear: () => textUi?.clear(),
+      fxReset: () => {
+        for (const [k, v] of Object.entries({ 'fx.mirror': 'off', 'fx.kaleido': 0, 'fx.split': 0, 'fx.splitAudio': 0, 'fx.pixel': 1, 'fx.trails': 0, 'fx.zoom': 1 }))
+          settings.set(k, v);
+        notify('Master effects off.');
+      },
+      hud: () => settings.set('ui.hud', !settings.get('ui.hud')),
+    },
     program: preview,
     notify,
     invalidate: () => {
@@ -1345,6 +1362,18 @@ async function start() {
       record: () => $('record-program').click(),
     },
   });
+  masterFx = createMasterFx({
+    program: preview,
+    values: () => (perf ? perf.values() : settings.values()),
+    invalidate: () => {
+      dirty = true;
+    },
+  });
+  textUi = mountTextOverlay($('text-overlay-host'), {
+    fx: masterFx,
+    notify,
+  });
+  hud = createPerfHud({ settings, host: $('monitor-screen'), program: preview, notify });
   marksUi = mountSceneMarks({
     marks,
     settings,
