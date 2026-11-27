@@ -143,6 +143,8 @@ export const SECTIONS = [
       'Tap the tempo on the Live stage (or with the tap key) and let the studio change scenes on the beat. Useful when one person runs music and visuals.',
     items: [
       { key: 'tempo.bpm', label: 'Tempo', type: 'number', unit: 'BPM', min: 20, max: 300, step: 0.1, default: 120 },
+      { key: 'tempo.detect', label: 'Follow the audio tempo automatically', type: 'bool', default: false,
+        help: 'Listens to the audio input for kicks and sets the tempo and beat. Tapping a tempo turns this off.' },
       { key: 'tempo.autopilot', label: 'Autopilot changes scenes on the beat', type: 'bool', default: false },
       { key: 'tempo.beats', label: 'Change every', type: 'select', default: '32',
         options: [['4', '4 beats (1 bar)'], ['8', '8 beats (2 bars)'], ['16', '16 beats (4 bars)'], ['32', '32 beats (8 bars)'], ['64', '64 beats (16 bars)']] },
@@ -180,6 +182,8 @@ export const SECTIONS = [
       { key: 'startup.page', label: 'Open on', type: 'select', options: pages, default: 'remember' },
       { key: 'startup.paused', label: 'Start paused', type: 'bool', default: false },
       { key: 'startup.blackout', label: 'Start in blackout', type: 'bool', default: false },
+      { key: 'startup.resume', label: 'Resume the show after a crash', type: 'bool', default: true,
+        help: 'If the studio closes unexpectedly mid-show, reopening it goes back to the same cue, time, play and blackout state.' },
       { key: 'startup.lastPage', label: 'Last page', type: 'hidden', default: 'stage' },
     ],
   },
@@ -218,6 +222,8 @@ export const SECTIONS = [
       'Click a shortcut and press the new key. Shortcuts are ignored while you type in a field. Backspace clears a shortcut.',
     items: [
       { key: 'keys.enabled', label: 'Enable keyboard shortcuts', type: 'bool', default: true },
+      { key: 'midi.feedback', label: 'Light controller pads', type: 'bool', default: true,
+        help: 'Pads mapped with Learn to buttons and switches light up while they are on (for controllers that accept it).' },
       { key: 'keys.cueNumbers', label: 'Number keys 1 to 9 take that cue', type: 'bool', default: true },
       ...ACTIONS.map(([id, label, key]) => ({ key: 'keys.' + id, label, type: 'key', default: key })),
     ],

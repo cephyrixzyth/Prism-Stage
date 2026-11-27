@@ -38,6 +38,7 @@ import { mountSettingsPage, applyPendingRig } from './settings-page.js';
 import { createPerformance } from './performance.js';
 import { createTabPresence } from './tab-presence.js';
 import { createFrameClock } from './frame-clock.js';
+import { createTempoDetector } from './tempo-detect.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -75,6 +76,11 @@ const frameClock = createFrameClock((stamp) => animate(stamp), {
   enabled: () => settings.get('playback.keepRendering'),
 });
 const PAGE_KEY = 'prism-stage.page';
+const tempoDetector = createTempoDetector();
+let tempoCheck = 0;
+// Crash-safe resume: the live position, written every couple of seconds.
+const LIVE_KEY = 'prism-stage.live.v1';
+let liveSavedAt = 0;
 const signal = createInput($('audio-player'), () => {
   syncInput();
   notify('Audio input disconnected.');
@@ -1173,6 +1179,7 @@ function bind() {
     if (e.key === SETTINGS_KEY && e.newValue) settings.adopt(e.newValue);
   });
   window.addEventListener('pagehide', (e) => {
+    saveLive(true);
     if (!e.persisted) {
       persist();
       signal.dispose();
@@ -1194,6 +1201,68 @@ let last = 0,
   meterAge = 0,
   frameAge = 0,
   frameCount = 0;
+// Auto tempo: feed the audio energy every frame, re-estimate once a second.
+function followTempo(stamp, a) {
+  if (!settings.get('tempo.detect') || !state.playing) {
+    if (tempoCheck) {
+      tempoDetector.reset();
+      tempoCheck = 0;
+    }
+    return;
+  }
+  tempoDetector.push(stamp / 1000, a);
+  if (stamp - tempoCheck < 1000) return;
+  tempoCheck = stamp;
+  const r = tempoDetector.estimate();
+  if (!r.bpm || r.confidence < 0.35) return;
+  if (Math.abs(r.bpm - settings.get('tempo.bpm')) >= 0.5) settings.set('tempo.bpm', Math.round(r.bpm * 2) / 2);
+  local.alignBeat(r.beatAt * 1000);
+  local.sync();
+}
+function saveLive(clean = false) {
+  try {
+    localStorage.setItem(
+      LIVE_KEY,
+      JSON.stringify({
+        clean,
+        at: Date.now(),
+        show: $('show-name').value,
+        scene: state.scene,
+        cueIndex,
+        cueElapsed,
+        cueHeld,
+        playing: state.playing,
+        blackout: state.blackout,
+      }),
+    );
+  } catch {}
+}
+// After a crash (no clean exit within the last 15 minutes) go back on air where
+// the show was: same cue and time in it, same play and blackout state.
+function resumeAfterCrash() {
+  let live;
+  try {
+    live = JSON.parse(localStorage.getItem(LIVE_KEY) || 'null');
+  } catch {}
+  if (!live || live.clean || Date.now() - live.at > 15 * 60 * 1000) return;
+  if (live.show !== $('show-name').value || !settings.get('startup.resume') || presence.others()) return;
+  try {
+    if (Number.isInteger(live.cueIndex) && live.cueIndex >= 0 && state.cues[live.cueIndex]) {
+      takeCue(live.cueIndex, 0);
+      cueElapsed = Math.max(0, Math.min(Number(live.cueElapsed) || 0, state.cues[live.cueIndex].seconds - 0.5));
+      cueHeld = !!live.cueHeld;
+      syncSequence();
+    } else {
+      const scene = sceneById(live.scene);
+      if (scene && scene.id !== state.scene) selectScene(scene, state.controls, 0);
+    }
+    if (!!live.blackout !== state.blackout) blackout();
+    if (!!live.playing !== state.playing) togglePlay();
+    notify('Prism Stage closed unexpectedly. Resumed ' + (live.cueIndex >= 0 ? 'cue ' + (live.cueIndex + 1) : 'the live scene') + ' where it was.');
+  } catch (e) {
+    notify('Could not resume after the unexpected close. ' + e.message);
+  }
+}
 function animate(stamp) {
   const rawDelta = last ? Math.max(0, (stamp - last) / 1000) : 0;
   last = stamp;
@@ -1218,6 +1287,7 @@ function animate(stamp) {
       if (cueElapsed >= state.cues[cueIndex].seconds) stepCue(1);
     }
     const a = signal.sample(time);
+    followTempo(stamp, a);
     if ((state.playing || dirty) && local.shouldRender(stamp)) {
       // Freeze holds the last composite; blackout and the master look still apply to it.
       // LFOs modulate the live deck's controls without changing the saved values.
@@ -1242,6 +1312,10 @@ function animate(stamp) {
     recording?.render();
     if (meterAge > 0.12) {
       warmNextCue();
+      if (stamp - liveSavedAt > 2000) {
+        liveSavedAt = stamp;
+        saveLive();
+      }
       showClock.tick(stamp);
       levelMeter(a.level);
       $('clock').textContent = clockString(time);
@@ -1434,6 +1508,7 @@ async function start() {
   autosave.settle(JSON.stringify(showObject()));
   syncRecovery();
   bind();
+  resumeAfterCrash();
   // Keep clips used by this tab's unsaved show, then sweep clips that nothing
   // has referenced for the grace period.
   addClipReferences(() => (projection ? showObject() : null));
