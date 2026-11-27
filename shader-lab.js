@@ -1,4 +1,5 @@
 import { feedbackLantern } from './feedback-lantern.js';
+import { fromShadertoy, isShadertoy } from './shadertoy-import.js';
 
 // ISF 2 generator/filter subset. Each offscreen pass owns two textures so it can
 // sample the previous frame while writing its next result.
@@ -50,6 +51,7 @@ const reserved = new Set([
   'isf_FragNormCoord',
   'prismAudio',
   'prismControls',
+  'prismBeat',
   'main',
   'constructor',
   'prototype',
@@ -226,7 +228,7 @@ function player(canvas, s, prepared, options = {}) {
       ...passes.filter((p) => p.TARGET).map((p) => 'uniform sampler2D ' + p.TARGET + ';'),
     ].join('\n');
     const frag =
-      '#version 300 es\nprecision highp float;precision highp int;in vec2 isf_FragNormCoord;out vec4 outColor;uniform vec2 RENDERSIZE;uniform float TIME,TIMEDELTA;uniform int FRAMEINDEX,PASSINDEX;uniform vec4 DATE,prismAudio,prismControls;\n#define gl_FragColor outColor\n#define IMG_NORM_PIXEL(s,p) texture(s,p)\n#define IMG_THIS_NORM_PIXEL(s) texture(s,isf_FragNormCoord)\n#define IMG_PIXEL(s,p) texture(s,(p)/vec2(textureSize(s,0)))\n#define IMG_SIZE(s) vec2(textureSize(s,0))\n' +
+      '#version 300 es\nprecision highp float;precision highp int;in vec2 isf_FragNormCoord;out vec4 outColor;uniform vec2 RENDERSIZE;uniform float TIME,TIMEDELTA;uniform int FRAMEINDEX,PASSINDEX;uniform vec4 DATE,prismAudio,prismControls,prismBeat;\n#define gl_FragColor outColor\n#define IMG_NORM_PIXEL(s,p) texture(s,p)\n#define IMG_THIS_NORM_PIXEL(s) texture(s,isf_FragNormCoord)\n#define IMG_PIXEL(s,p) texture(s,(p)/vec2(textureSize(s,0)))\n#define IMG_SIZE(s) vec2(textureSize(s,0))\n' +
       uniforms +
       '\n#line 1\n' +
       body;
@@ -310,6 +312,8 @@ function player(canvas, s, prepared, options = {}) {
       );
       gl.uniform4f(u('prismAudio'), a.bass || 0, a.mid || 0, a.treble || 0, a.level || 0);
       gl.uniform4f(u('prismControls'), c.intensity, c.scale, c.motion, c.hue);
+      // Beat phase, bar phase, tempo in BPM and the decaying hit pulse.
+      gl.uniform4f(u('prismBeat'), a.beatPhase || 0, a.barPhase || 0, a.bpm || 120, a.hit || 0);
       let unit = 0;
       for (const i of inputs) {
         const loc = u(i.NAME),
@@ -368,7 +372,7 @@ function player(canvas, s, prepared, options = {}) {
 function mount(host, initial, edit, context = {}) {
   let s = structuredClone(initial);
   host.innerHTML =
-    '<div class="ws-fields"><label>Starting shader<select data-s="recipe"><option value="">Choose a shader…</option><option value="feedback">Feedback ink</option><option value="filter">Kaleidoscope filter</option><option value="lantern">Feedback Lantern · lower layers</option></select></label><label>Import ISF fragment<input data-s="file" type="file" accept=".fs,.frag,.glsl"></label></div><div class="ws-fields" data-s="inputs"></div><label>ISF fragment source<textarea data-s="source" rows="12" spellcheck="false"></textarea></label><div class="ws-buttons"><button class="secondary" data-s="apply">Apply source</button><button class="secondary" data-s="download">Download .fs</button><button class="secondary" data-s="clear" hidden>Clear feedback history</button><span data-s="status" role="status"></span></div>';
+    '<div class="ws-fields"><label>Starting shader<select data-s="recipe"><option value="">Choose a shader…</option><option value="feedback">Feedback ink</option><option value="filter">Kaleidoscope filter</option><option value="lantern">Feedback Lantern · lower layers</option></select></label><label>Import ISF or Shadertoy file<input data-s="file" type="file" accept=".fs,.frag,.glsl,.txt"></label></div><p class="ws-hint">Paste ISF source, or single-pass Shadertoy code with a mainImage function: it is wrapped automatically with iTime, iResolution, iChannel0 (audio spectrum), iChannel1 (waveform) and iChannel2 (layer below). prismBeat holds beat phase, bar phase, BPM and hit.</p><div class="ws-fields" data-s="inputs"></div><label>ISF fragment source<textarea data-s="source" rows="12" spellcheck="false"></textarea></label><div class="ws-buttons"><button class="secondary" data-s="apply">Apply source</button><button class="secondary" data-s="download">Download .fs</button><button class="secondary" data-s="clear" hidden>Clear feedback history</button><span data-s="status" role="status"></span></div>';
   const q = (k) => host.querySelector('[data-s="' + k + '"]');
   function refresh() {
     q('source').value = s.source;
@@ -415,11 +419,13 @@ function mount(host, initial, edit, context = {}) {
   }
   function apply(src) {
     try {
+      const converted = isShadertoy(src);
+      if (converted) src = fromShadertoy(src);
       const checked = validate({ source: src, values: {} });
       s = checked;
       edit(structuredClone(s));
       refresh();
-      q('status').textContent = '';
+      q('status').textContent = converted ? 'Shadertoy code wrapped as ISF.' : '';
     } catch (e) {
       q('status').textContent = e.message;
     }

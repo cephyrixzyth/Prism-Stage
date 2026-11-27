@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="milk-lab.css" />
     <link rel="stylesheet" href="preset-browser.css" />
     <link rel="stylesheet" href="local-stage.css" />
+    <link rel="stylesheet" href="features.css" />
   </head>
   <body>
     <aside class="rail">
@@ -135,6 +136,7 @@
                   <i data-icon="black"></i> Blackout
                 </button>
               </div>
+              <div id="scene-marks-host"></div>
             </section>
             <section class="panel inspector">
               <div class="panel-title">
@@ -157,9 +159,13 @@
                 <select id="audio-source">
                   <option value="pulse">Internal pulse</option>
                   <option value="mic">Microphone / line in</option>
+                  <option value="system">Tab or system audio…</option>
                   <option value="track">Local audio file…</option>
                   <option value="off">Silent</option>
                 </select>
+                <label id="audio-device-row" class="audio-device" hidden
+                  ><span>Input device</span><select id="audio-device"></select
+                ></label>
                 <div id="track-tools" hidden>
                   <audio id="audio-player" controls></audio
                   ><button class="text-button" id="replace-track">Choose another file</button>
@@ -169,6 +175,7 @@
           </div>
           <div id="performance-host"></div>
           <div id="performance-midi" class="performance-midi"></div>
+          <div id="text-overlay-host"></div>
           <details class="capture-settings">
             <summary>Program recording</summary>
             <div>
@@ -281,13 +288,14 @@
                 </select></label
               ><span id="cue-status" role="status"></span>
             </div>
+            <p id="cue-note" class="cue-note" hidden></p>
             <details class="cue-show-clock">
               <summary>Show clock</summary>
               <div class="cue-settings">
                 <label>Elapsed seconds<input id="cue-position" type="number" min="0" step="any" value="0"></label>
                 <button id="cue-locate" class="secondary">Locate cue</button>
                 <label>Show start timecode<input id="cue-clock-origin" type="text" value="00:00:00:00" maxlength="11" spellcheck="false"></label>
-                <label><input id="cue-chase" type="checkbox"> Follow MIDI timecode</label>
+                <label><input id="cue-chase" type="checkbox"> Follow timecode (MIDI or LTC)</label>
               </div>
               <p id="cue-clock-state"></p>
             </details>

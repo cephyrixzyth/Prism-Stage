@@ -1,3 +1,5 @@
+import { gamepadSettings } from './gamepad.js';
+
 // Studio preferences belong to this computer, not to a show file. They live in
 // their own storage slot so show autosave, export and import never touch them.
 export const SETTINGS_KEY = 'prism-stage.settings.v1';
@@ -44,6 +46,11 @@ export const ACTIONS = [
   ['xfadeAuto', 'Auto crossfade A ↔ B', 'KeyC'],
   ['swapAB', 'Take deck B live', 'Shift+KeyC'],
   ['learn', 'Learn mode for MIDI and keys', 'KeyL'],
+  ['textNext', 'Show next text or lyric line', 'KeyN'],
+  ['textPrev', 'Show previous text line', 'Shift+KeyN'],
+  ['textClear', 'Hide text overlay', 'KeyH'],
+  ['fxReset', 'Turn master effects off', 'Shift+KeyX'],
+  ['hud', 'Show or hide performance HUD', 'Shift+KeyH'],
   ['still', 'Save program image', 'KeyS'],
   ['record', 'Start or stop recording', 'Shift+KeyR'],
   ['settings', 'Open settings', 'Shift+Comma'],
@@ -94,6 +101,14 @@ export const SECTIONS = [
       { key: 'playback.speed', label: 'Animation speed', type: 'range', min: 0.1, max: 4, step: 0.05, default: 1, unit: '×' },
       { key: 'playback.fpsCap', label: 'Frame rate limit', type: 'select', default: '0',
         options: [['0', 'Display rate'], ['60', '60 fps'], ['50', '50 fps'], ['30', '30 fps'], ['25', '25 fps'], ['24', '24 fps'], ['15', '15 fps (low power)']] },
+      { key: 'quality.preset', label: 'Quality preset', type: 'select', default: 'custom',
+        options: [['custom', 'Custom'], ['low', 'Low (50% scale, 30 fps)'], ['medium', 'Medium (75%, 30 fps)'], ['high', 'High (100%, display rate)'], ['show', 'Show (100%, steady 60 fps)']],
+        help: 'Sets render scale and frame rate limit together.' },
+      { key: 'quality.renderScale', label: 'Render scale', type: 'range', min: 0.25, max: 2, step: 0.05, default: 1, unit: '%',
+        help: 'Renders scenes smaller (faster) or larger (sharper) than the program size. Applies from the next scene change.' },
+      { key: 'quality.adaptive', label: 'Lower the scale when frames run long', type: 'bool', default: false,
+        help: 'Steps down by 10% (to 50% at most) and back up when there is headroom. Applies from the next scene change.' },
+      { key: 'quality.batterySaver', label: 'Battery saver (30 fps while unplugged)', type: 'bool', default: false },
       { key: 'playback.fadeBlackSeconds', label: 'Fade to black time', type: 'number', unit: 's', min: 0, max: 30, step: 0.1, default: 2 },
       { key: 'playback.speedStep', label: 'Speed key step', type: 'number', unit: '×', min: 0.01, max: 1, step: 0.01, default: 0.1 },
       { key: 'playback.dimStep', label: 'Dimmer key step', type: 'number', unit: '%', min: 1, max: 50, step: 1, default: 10 },
@@ -118,6 +133,43 @@ export const SECTIONS = [
     ],
   },
   {
+    id: 'fx',
+    title: 'Master effects',
+    description:
+      'Effects on the finished program, before the master look. They reach the monitor, projector windows, network receivers and recordings.',
+    items: [
+      { key: 'fx.mirror', label: 'Mirror', type: 'select', default: 'off',
+        options: [['off', 'Off'], ['horizontal', 'Left half mirrored'], ['vertical', 'Top half mirrored'], ['quad', 'Four-way']] },
+      { key: 'fx.kaleido', label: 'Kaleidoscope segments', type: 'range', min: 0, max: 16, step: 1, default: 0, unit: '',
+        help: '0 or 1 is off.' },
+      { key: 'fx.kaleidoSpin', label: 'Kaleidoscope spin', type: 'range', min: -2, max: 2, step: 0.05, default: 0.1, unit: '' },
+      { key: 'fx.split', label: 'RGB split', type: 'range', min: 0, max: 1, step: 0.01, default: 0, unit: '%' },
+      { key: 'fx.splitAudio', label: 'RGB split on bass', type: 'range', min: 0, max: 1, step: 0.01, default: 0, unit: '%' },
+      { key: 'fx.pixel', label: 'Pixelate', type: 'range', min: 1, max: 64, step: 1, default: 1, unit: 'px' },
+      { key: 'fx.trails', label: 'Trails', type: 'range', min: 0, max: 0.97, step: 0.01, default: 0, unit: '%' },
+      { key: 'fx.zoom', label: 'Zoom', type: 'range', min: 0.5, max: 3, step: 0.01, default: 1, unit: '×' },
+    ],
+  },
+  {
+    id: 'text',
+    title: 'Text and lyrics overlay',
+    description: 'Type a line or paste lyrics on the Live stage, then show them line by line over the program.',
+    items: [
+      { key: 'text.font', label: 'Typeface', type: 'select', default: 'system-ui, sans-serif',
+        options: [['system-ui, sans-serif', 'Sans serif'], ['Georgia, serif', 'Serif'], ['ui-monospace, monospace', 'Monospace'], ['Impact, Haettenschweiler, sans-serif', 'Condensed bold']] },
+      { key: 'text.size', label: 'Text size', type: 'range', min: 0.03, max: 0.3, step: 0.005, default: 0.08, unit: '%',
+        help: 'As a share of the picture height.' },
+      { key: 'text.bold', label: 'Bold', type: 'bool', default: true },
+      { key: 'text.color', label: 'Colour', type: 'color', default: '#ffffff' },
+      { key: 'text.position', label: 'Position', type: 'select', default: 'bottom',
+        options: [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']] },
+      { key: 'text.align', label: 'Alignment', type: 'select', default: 'center',
+        options: [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']] },
+      { key: 'text.box', label: 'Dark band behind text', type: 'bool', default: false },
+      { key: 'text.fade', label: 'Fade in and out', type: 'number', unit: 's', min: 0, max: 5, step: 0.1, default: 0.3 },
+    ],
+  },
+  {
     id: 'audio',
     title: 'Audio response',
     description: 'Shapes how strongly the live input drives the visuals.',
@@ -130,6 +182,27 @@ export const SECTIONS = [
       { key: 'audio.treble', label: 'Treble weight', type: 'range', min: 0, max: 3, step: 0.05, default: 1, unit: '×' },
       { key: 'audio.smoothing', label: 'Smoothing', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0, unit: '%',
         help: 'Higher values make the picture follow the music more gently.' },
+      { key: 'audio.attack', label: 'Attack (rise)', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0, unit: '%',
+        help: 'Slows how fast bands rise. 0 reacts instantly.' },
+      { key: 'audio.release', label: 'Release (fall)', type: 'range', min: 0, max: 0.98, step: 0.01, default: 0, unit: '%',
+        help: 'Slows how fast bands fall back, for a longer glow after each hit.' },
+      { key: 'audio.hitSensitivity', label: 'Hit detection threshold', type: 'range', min: 1.1, max: 3, step: 0.05, default: 1.5, unit: '×',
+        help: 'How far above the recent average a sound must jump to count as a hit. Lower catches more hits.' },
+    ],
+  },
+  {
+    id: 'analysis',
+    title: 'Audio analysis',
+    description:
+      'How the input is split into bass, mid and treble. The defaults match earlier versions. A larger FFT resolves low notes better but reacts a little later.',
+    items: [
+      { key: 'audio.fftSize', label: 'FFT size', type: 'select', default: '1024',
+        options: [['512', '512 (fastest)'], ['1024', '1024'], ['2048', '2048'], ['4096', '4096'], ['8192', '8192 (most detail)']] },
+      { key: 'audio.analyserSmoothing', label: 'Analyser smoothing', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0.68, unit: '%' },
+      { key: 'audio.lowCut', label: 'Bass / mid crossover', type: 'number', unit: 'Hz', min: 40, max: 1000, step: 5, default: 250 },
+      { key: 'audio.highCut', label: 'Mid / treble crossover', type: 'number', unit: 'Hz', min: 500, max: 8000, step: 50, default: 2500 },
+      { key: 'audio.topCut', label: 'Treble upper limit', type: 'number', unit: 'Hz', min: 4000, max: 20000, step: 100, default: 12000 },
+      { key: 'audio.device', label: 'Microphone or line input', type: 'hidden', default: '' },
     ],
   },
   {
@@ -139,11 +212,18 @@ export const SECTIONS = [
       'Tap the tempo on the Live stage (or with the tap key) and let the studio change scenes on the beat. Useful when one person runs music and visuals.',
     items: [
       { key: 'tempo.bpm', label: 'Tempo', type: 'number', unit: 'BPM', min: 20, max: 300, step: 0.1, default: 120 },
+      { key: 'tempo.source', label: 'Tempo source', type: 'select', default: 'tap',
+        options: [['tap', 'Tap or typed tempo'], ['midi', 'MIDI clock from the selected MIDI input']],
+        help: 'MIDI clock follows a DJ app, drum machine or DAW that sends clock to the MIDI input chosen under MIDI controls.' },
+      { key: 'tempo.beatsPerBar', label: 'Beats per bar', type: 'number', min: 2, max: 12, step: 1, default: 4 },
       { key: 'tempo.autopilot', label: 'Autopilot changes scenes on the beat', type: 'bool', default: false },
       { key: 'tempo.beats', label: 'Change every', type: 'select', default: '32',
         options: [['4', '4 beats (1 bar)'], ['8', '8 beats (2 bars)'], ['16', '16 beats (4 bars)'], ['32', '32 beats (8 bars)'], ['64', '64 beats (16 bars)']] },
       { key: 'tempo.mode', label: 'Autopilot picks', type: 'select', default: 'next',
         options: [['next', 'Next scene in the library'], ['random', 'A random scene'], ['cue', 'The next cue']] },
+      { key: 'tempo.pool', label: 'Autopilot and random choose from', type: 'select', default: 'all',
+        options: [['all', 'Every scene not marked "never auto-pick"'], ['rated', 'Scenes rated 3 stars or more'], ['top', '5-star scenes'], ['playlist', 'The playlist chosen on the Live stage']],
+        help: 'Mark scenes with the stars, labels and playlist buttons under the program monitor.' },
       { key: 'tempo.fade', label: 'Autopilot crossfade', type: 'select', default: 'show',
         options: [['show', 'Show crossfade'], ['0', 'Cut'], ['beat', 'One beat'], ['bar', 'One bar']] },
     ],
@@ -168,6 +248,17 @@ export const SECTIONS = [
     ],
   },
   {
+    id: 'cues',
+    title: 'Cues',
+    description:
+      'Each cue can also have its own fade time, curve, transition, pre-wait and notes: use the gear button on its row in the Cue list.',
+    items: [
+      { key: 'cues.quantize', label: 'Go waits for', type: 'select', default: 'off',
+        options: [['off', 'Nothing (take immediately)'], ['beat', 'The next beat'], ['bar', 'The next bar']],
+        help: 'Lines manual Go presses up with the tempo on the Live stage.' },
+    ],
+  },
+  {
     id: 'startup',
     title: 'Startup',
     description: 'What the studio does when it opens. Your saved show always reopens.',
@@ -185,6 +276,8 @@ export const SECTIONS = [
       { key: 'ui.accent', label: 'Accent colour', type: 'color', default: '#e8ba7c' },
       { key: 'ui.noticeSeconds', label: 'Keep messages on screen for', type: 'number', unit: 's', min: 1, max: 60, step: 0.5, default: 5.2 },
       { key: 'ui.showFps', label: 'Show frame rate', type: 'bool', default: true },
+      { key: 'ui.hud', label: 'Performance HUD on the program monitor', type: 'bool', default: false,
+        help: 'Frame time graph, program size, render scale, slow frames and graphics card.' },
       { key: 'ui.miniMonitor', label: 'Mini monitor on other pages', type: 'bool', default: false,
         help: 'A small live view of the program while you work in the library, workshop or projection pages.' },
       { key: 'ui.miniCorner', label: 'Mini monitor position', type: 'select', default: 'bottom-right',
@@ -200,11 +293,25 @@ export const SECTIONS = [
       { key: 'capture.stillFormat', label: 'Still image format', type: 'select', default: 'png',
         options: [['png', 'PNG (lossless)'], ['jpeg', 'JPEG'], ['webp', 'WebP']] },
       { key: 'capture.stillQuality', label: 'JPEG / WebP quality', type: 'range', min: 0.3, max: 1, step: 0.01, default: 0.92, unit: '%' },
+      { key: 'capture.recordFormat', label: 'Recording format', type: 'select', default: 'auto',
+        options: [['auto', 'Automatic (WebM VP8)'], ['vp9', 'WebM VP9'], ['av1', 'AV1 (newer browsers)'], ['h264', 'MP4 H.264 (where the browser supports it)']],
+        help: 'Falls back to the automatic format when this browser cannot encode the choice.' },
+      { key: 'capture.recordSize', label: 'Recording size', type: 'select', default: 'program',
+        options: [['program', 'Same as the program'], ['half', 'Half size'], ['720', '720p height'], ['1080', '1080p height'], ['2160', '2160p height']] },
+      { key: 'capture.filename', label: 'File name pattern', type: 'select', default: 'show',
+        options: [['show', 'Show name'], ['show-date', 'Show name and date-time'], ['date', 'Date-time only']] },
       { key: 'capture.recordFps', label: 'Recording frame rate', type: 'select', default: '30',
         options: [['24', '24 fps'], ['25', '25 fps'], ['30', '30 fps'], ['50', '50 fps'], ['60', '60 fps']] },
       { key: 'capture.recordBitrate', label: 'Recording quality', type: 'select', default: '0',
         options: [['0', 'Browser default'], ['4', '4 Mbit/s'], ['8', '8 Mbit/s'], ['16', '16 Mbit/s'], ['32', '32 Mbit/s'], ['64', '64 Mbit/s']] },
     ],
+  },
+  {
+    id: 'gamepad',
+    title: 'Gamepad',
+    description:
+      'A game controller works as a pocket control surface. Buttons run any shortcut action; sticks and triggers move sliders. Uses the standard layout of Xbox and PlayStation pads.',
+    items: gamepadSettings(ACTIONS),
   },
   {
     id: 'keys',
@@ -398,9 +505,11 @@ export function createAudioShaper() {
   return function shapeAudio(signal, v, t) {
     const gain = v['audio.gain'],
       gate = v['audio.gate'],
-      smooth = v['audio.smoothing'];
+      smooth = v['audio.smoothing'],
+      rise = Math.max(smooth, v['audio.attack'] || 0),
+      fall = Math.max(smooth, v['audio.release'] || 0);
     const weight = { bass: v['audio.bass'], mid: v['audio.mid'], treble: v['audio.treble'], level: 1 };
-    if (gain === 1 && !gate && !smooth && weight.bass === 1 && weight.mid === 1 && weight.treble === 1) {
+    if (gain === 1 && !gate && !rise && !fall && weight.bass === 1 && weight.mid === 1 && weight.treble === 1) {
       lastT = NaN;
       return signal;
     }
@@ -411,7 +520,8 @@ export function createAudioShaper() {
         const x = signal[band];
         const g = x <= gate ? 0 : gate ? (x - gate) / (1 - gate) : x;
         const target = Math.min(1, Math.max(0, g * gain * weight[band]));
-        held[band] = smooth ? held[band] * smooth + target * (1 - smooth) : target;
+        const k = target > held[band] ? rise : fall;
+        held[band] = k ? held[band] * k + target * (1 - k) : target;
         shaped[band] = held[band];
       }
       signal[band] = shaped[band];

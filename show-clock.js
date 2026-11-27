@@ -177,3 +177,11 @@ export function mountShowClock({ node, cues, locate, getOrigin, setOrigin }) {
     },
   };
 }
+
+// Converts a decoded LTC address and measured frame rate into the clock shape
+// that receive() takes, so LTC can chase cues exactly like MIDI timecode.
+export function clockFromAddress({ hours, minutes, seconds, frames, drop }, fps) {
+  const rate = drop ? rates[2] : Math.abs(fps - 24) < 0.6 ? rates[0] : Math.abs(fps - 25) < 0.6 ? rates[1] : rates[3];
+  const frame = frameNumber(hours, minutes, seconds, frames, rate);
+  return frame === null ? null : { frame, rate };
+}
