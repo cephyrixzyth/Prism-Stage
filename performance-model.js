@@ -67,7 +67,44 @@ export function defaultPerformance() {
     })),
     crossfader: 0,
     sceneB: '',
+    controlsB: { ...DECK_DEFAULTS },
+    snapshots: Array.from({ length: SNAPSHOT_COUNT }, () => null),
     bindings: [],
+  };
+}
+
+export const SNAPSHOT_COUNT = 8;
+// Deck B's own scene controls (the same four as the live stage).
+export const DECK_DEFAULTS = Object.freeze({ intensity: 0.65, scale: 0.5, motion: 0.4, hue: 0 });
+function deckControls(raw) {
+  const out = { ...DECK_DEFAULTS };
+  if (raw && typeof raw === 'object') for (const k of Object.keys(out)) out[k] = num(raw[k], 0, 1, out[k]);
+  return out;
+}
+// A snapshot recalls the performance surface: macro positions, LFO switches and
+// depths, the crossfader and deck B. Mappings and macro assignments are not part of it.
+export function takeSnapshot(store, name) {
+  return {
+    name: text(name, 24, 'Snapshot'),
+    macros: store.macros.map((m) => m.value),
+    lfos: store.lfos.map((l) => ({ on: l.on, rate: l.rate, depth: l.depth })),
+    crossfader: store.crossfader,
+    sceneB: store.sceneB,
+    controlsB: { ...store.controlsB },
+  };
+}
+function sanitizeSnapshot(raw, i) {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    name: text(raw.name, 24, 'Snapshot ' + (i + 1)).trim() || 'Snapshot ' + (i + 1),
+    macros: Array.from({ length: MACRO_COUNT }, (_, k) => num(raw.macros?.[k], 0, 1, 0)),
+    lfos: Array.from({ length: LFO_COUNT }, (_, k) => {
+      const l = raw.lfos?.[k] || {};
+      return { on: l.on === true, rate: num(l.rate, 0.01, 10, 0.25), depth: num(l.depth, 0, 1, 0.25) };
+    }),
+    crossfader: num(raw.crossfader, 0, 1, 0),
+    sceneB: text(raw.sceneB, 200, ''),
+    controlsB: deckControls(raw.controlsB),
   };
 }
 
@@ -105,6 +142,9 @@ export function sanitizePerformance(raw) {
     });
   base.crossfader = num(raw.crossfader, 0, 1, 0);
   base.sceneB = text(raw.sceneB, 200, '');
+  base.controlsB = deckControls(raw.controlsB);
+  if (Array.isArray(raw.snapshots))
+    base.snapshots = base.snapshots.map((_, i) => sanitizeSnapshot(raw.snapshots[i], i));
   if (Array.isArray(raw.bindings)) {
     const seen = new Set();
     base.bindings = raw.bindings
@@ -201,6 +241,16 @@ export function createFlashGuard() {
       shown = null;
       swings = [];
       lastDir = 0;
+    },
+    // Going dark (blackout) is always allowed and is not counted as a flash.
+    dark() {
+      shown = 0;
+      lastDir = -1;
+    },
+    // True when one or two more swings within a second could engage the limiter,
+    // so the caller should keep a copy of the last frame ready.
+    armed(now, maxFlashes = 3) {
+      return swings.filter((t) => now - t < 1000).length >= maxFlashes * 2 - 2;
     },
     // luminance in [0, 1]; returns k in (0, 1]: 1 shows the frame unchanged.
     check(luminance, now, { maxFlashes = 3, threshold = 0.1 } = {}) {

@@ -3,7 +3,7 @@
 // and drive everything from configurable keyboard shortcuts.
 import { createMappedOutput } from './projection.js';
 import { icon } from './icons.js';
-import { ACTIONS, eventCode, keyLabel, lookFilter, tapTempo } from './settings.js';
+import { ACTIONS, eventCode, keyLabel, lookFilter, tapTempo, typingTarget, SLIDER_KEYS } from './settings.js';
 import { beatInfo } from './tempo-clock.js';
 
 const el = (tag, cls, text) => {
@@ -181,14 +181,36 @@ export function createLocalStage({
   autoBtn.id = 'autopilot';
   tapBtn.addEventListener('click', () => run('tap'));
   autoBtn.addEventListener('click', () => run('autopilot'));
-  tempoRow.append(tapBtn, bpmOut, beatLight, autoBtn);
+  const detectBtn = el('button', 'secondary ls-detect', 'Auto');
+  detectBtn.type = 'button';
+  detectBtn.id = 'tempo-detect';
+  detectBtn.title = 'Follow the tempo of the audio input';
+  detectBtn.addEventListener('click', () => {
+    const next = !v()['tempo.detect'];
+    settings.set('tempo.detect', next);
+    notify(next ? 'Auto tempo on: following the audio input. Tap to override.' : 'Auto tempo off.');
+    sync();
+  });
+  tempoRow.append(tapBtn, bpmOut, detectBtn, beatLight, autoBtn);
   function tap() {
     const now = performance.now();
     const result = tapTempo(taps, now);
     taps = result.taps;
     anchor = now;
     lastBeat = 0;
-    if (result.bpm) settings.set('tempo.bpm', result.bpm);
+    if (result.bpm) {
+      settings.set('tempo.bpm', result.bpm);
+      // A tapped tempo is a deliberate override of automatic detection.
+      if (v()['tempo.detect']) settings.set('tempo.detect', false);
+    }
+  }
+  // Automatic tempo: line the beat light and autopilot up with a detected beat.
+  function alignBeat(beatAtMs) {
+    if (!Number.isFinite(beatAtMs)) return;
+    const beatMs = 60000 / v()['tempo.bpm'];
+    const shift = (((beatAtMs - anchor) % beatMs) + beatMs) % beatMs;
+    // Nudge gently so the beat count never jumps backwards.
+    anchor += shift > beatMs / 2 ? shift - beatMs : shift;
   }
   function autopilotFade(beatMs) {
     const f = v()['tempo.fade'];
@@ -562,12 +584,18 @@ export function createLocalStage({
     if (e.key === 'Escape') {
       if (!help.hidden) return hideHelp();
       if (presenting) return stopPresent();
+      // Esc hands the keyboard back to the shortcuts from a focused control.
+      if (e.target?.closest?.('input[type=range],input[type=checkbox],button,select')) e.target.blur();
     }
     const values = v();
     if (!values['keys.enabled'] || e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target;
-    if (t.closest?.('input,select,textarea,[contenteditable]:not([contenteditable="false"])')) return;
-    if (t.closest?.('button,a,summary') && (e.code === 'Space' || e.code === 'Enter')) return;
+    if (typingTarget(t)) return;
+    // Sliders, switches and buttons keep the keys they use themselves; every other
+    // shortcut (blackout included) still works while one of them has focus.
+    if (t.closest?.('input[type=range]') && SLIDER_KEYS.has(e.code)) return;
+    if (t.closest?.('button,a,summary,input[type=checkbox],input[type=radio]') && (e.code === 'Space' || e.code === 'Enter'))
+      return;
     const code = eventCode(e);
     if (values['keys.cueNumbers'] && /^Digit[1-9]$/.test(code)) {
       e.preventDefault();
@@ -638,6 +666,7 @@ export function createLocalStage({
     speedOut.textContent = hudSpeed.textContent = speedText;
     bpmOut.textContent = (Math.round(values['tempo.bpm'] * 10) / 10) + ' BPM';
     autoBtn.setAttribute('aria-pressed', String(values['tempo.autopilot']));
+    detectBtn.setAttribute('aria-pressed', String(!!values['tempo.detect']));
     tapBtn.title = 'Tap tempo' + shortcutFor('tap');
     autoBtn.title = 'Change scenes on the beat' + shortcutFor('autopilot');
     const d = Math.round(values['look.dimmer'] * 100);
@@ -712,6 +741,7 @@ export function createLocalStage({
     get fading() {
       return fade.level !== fade.to;
     },
+    alignBeat,
     present,
     stopPresent,
     togglePip,

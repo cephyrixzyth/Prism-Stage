@@ -21,7 +21,7 @@ async function test() {
       const { mediaLab } = await import('./media-lab.js');
       const keys = () =>
         new Promise((resolve, reject) => {
-          const open = indexedDB.open('prism-stage-local-media', 1);
+          const open = indexedDB.open('prism-stage-local-media');
           open.onsuccess = () => {
             const r = open.result.transaction('clips').objectStore('clips').getAllKeys();
             r.onsuccess = () => {
