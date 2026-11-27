@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#111412" />
+    <link rel="icon" href="mark.svg" />
+    <title>Prism Stage · Remote</title>
+    <link rel="stylesheet" href="control.css" />
+  </head>
+  <body>
+    <form id="login" class="login">
+      <img src="mark.svg" width="56" height="56" alt="" />
+      <h1>Prism Stage remote</h1>
+      <p>Enter the PIN shown in Prism Stage under Settings › Connection status.</p>
+      <input id="pin" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,12}" maxlength="12" required aria-label="PIN" />
+      <button type="submit" class="primary">Connect</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+
+    <main id="app" hidden>
+      <header class="top">
+        <div class="now">
+          <span id="show" class="muted"></span>
+          <strong id="scene">—</strong>
+          <span id="cue" class="muted"></span>
+        </div>
+        <div class="meta">
+          <span id="bpm">— BPM</span>
+          <span id="link" class="dot" title="Connection"></span>
+        </div>
+      </header>
+      <img id="preview" alt="Program picture" hidden />
+
+      <section class="transport" aria-label="Cues">
+        <button data-act="prevCue">Back</button>
+        <button data-act="nextCue" class="go">Go</button>
+        <button data-act="cutCue">Cut</button>
+      </section>
+
+      <section class="pads" aria-label="Performance">
+        <button data-act="blackout" data-state="blackout" class="danger">Blackout</button>
+        <button data-act="fadeBlack">Fade</button>
+        <button data-act="freeze" data-state="frozen">Freeze</button>
+        <button data-act="togglePlay" data-state="playing">Play</button>
+        <button data-act="tap">Tap</button>
+        <button data-act="autopilot" data-state="autopilot">Autopilot</button>
+        <button data-act="strobe" data-state="strobe">Strobe</button>
+        <button data-act="randomScene">Random</button>
+        <button data-act="prevScene">◀ Scene</button>
+        <button data-act="nextScene">Scene ▶</button>
+        <button data-act="swapAB">Take B</button>
+        <button data-act="xfadeAuto">Auto A↔B</button>
+      </section>
+
+      <section class="faders" aria-label="Faders">
+        <label>Dimmer <output id="dimmer-out"></output><input id="dimmer" type="range" min="0" max="1" step="0.01" data-target="look.dimmer" data-key="dimmer" /></label>
+        <label>A/B crossfader <output id="crossfader-out"></output><input id="crossfader" type="range" min="0" max="1" step="0.01" data-target="perf.crossfader" data-key="crossfader" /></label>
+      </section>
+
+      <section aria-labelledby="macros-h">
+        <h2 id="macros-h">Macros</h2>
+        <div id="macros" class="macros"></div>
+      </section>
+
+      <section aria-labelledby="cues-h">
+        <h2 id="cues-h">Cues</h2>
+        <div id="cues" class="grid"></div>
+      </section>
+
+      <section aria-labelledby="scenes-h">
+        <h2 id="scenes-h">Scenes</h2>
+        <p class="muted small">The active playlist, or your rated scenes, or the scenes in the cue list.</p>
+        <div id="scenes" class="grid"></div>
+      </section>
+
+      <section aria-labelledby="text-h">
+        <h2 id="text-h">Text on screen</h2>
+        <form id="text-form" class="text-form">
+          <input id="text" maxlength="400" placeholder="Type a line and send" aria-label="Text to show" />
+          <button type="submit">Show</button>
+          <button type="button" data-act="textClear">Hide</button>
+        </form>
+      </section>
+
+      <section aria-labelledby="more-h">
+        <details>
+          <summary id="more-h">Every action</summary>
+          <div id="actions" class="grid small-grid"></div>
+        </details>
+      </section>
+
+      <footer class="muted small">
+        <button id="logout" class="link">Forget PIN</button>
+      </footer>
+    </main>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+    <script src="control.js"></script>
+  </body>
+</html>
