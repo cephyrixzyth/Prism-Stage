@@ -3,6 +3,7 @@
 // The paused program canvas receives two test colors so codec-tolerant pixel checks
 // can distinguish crop, feather, blackout and calibration independently of a preset.
 const assert = require('node:assert/strict');
+const { waitForStudio } = require('./readiness.cjs');
 const { chromium } = require(process.env.PRISM_PLAYWRIGHT || 'playwright');
 
 const studioURL = process.env.PRISM_URL || 'http://127.0.0.1:4863/';
@@ -73,7 +74,7 @@ async function run() {
       };
     });
     await Promise.all([stage.goto(studioURL), receiver.goto(new URL('receiver.html', studioURL).href)]);
-    await stage.locator('.scene-card').first().waitFor();
+    await waitForStudio(stage);
     await stage.locator('#play').click();
     await stage.getByRole('button', { name: 'Resume animation' }).waitFor();
     await stage.locator('#program').evaluate((canvas) => {

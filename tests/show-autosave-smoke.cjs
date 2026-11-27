@@ -2,6 +2,7 @@
 // Reproduces the three show-data loss paths: a stale tab closing, opening an
 // example over the autosave, and reloading after a restore failure.
 const { chromium } = require(process.env.PRISM_PLAYWRIGHT || 'playwright');
+const { waitForStudio } = require('./readiness.cjs');
 const assert = require('node:assert/strict');
 const url = process.env.PRISM_URL || 'http://127.0.0.1:4863/';
 const KEY = 'prism-stage.show.v1';
@@ -19,7 +20,7 @@ async function test() {
       p.on('pageerror', (e) => errors.push(e.message));
       // Open on the stage: a lone new tab otherwise returns to the last page used.
       await p.goto(url + '#stage');
-      await p.locator('.scene-card').first().waitFor();
+      await waitForStudio(p);
       return p;
     };
     const stored = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
@@ -105,7 +106,7 @@ async function test() {
       document.getElementById('notice').textContent.includes('could not be opened'),
     );
     await reloaded.reload();
-    await reloaded.locator('.scene-card').first().waitFor();
+    await waitForStudio(reloaded);
     await reloaded.waitForTimeout(500);
     assert.equal(await reloaded.evaluate((k) => localStorage.getItem(k), KEY), broken);
     await rename(reloaded, 'Fresh start');
