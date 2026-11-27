@@ -16,6 +16,15 @@ Click the scene name in a cue row to give that look a performance name such as *
 
 For a dance performance, hold a cue during an improvised passage. Cut to the next look on the dancer’s gesture, then resume the timer for the timed section. On a mapped set, the output calibration stays with the virtual outputs throughout the sequence. [Projection calibration](projection-calibration.md)
 
+## Work on the timeline
+
+The timeline above the cue rows draws each cue as a block as wide as its hold. The red line is the running position.
+
+- Click inside a cue to jump to that moment. The sequence starts if it was stopped.
+- Double-click a cue to take it from the beginning. With the timeline focused, the left and right arrow keys take the previous or next cue.
+- Drag a cue's right edge to change its hold in whole seconds.
+- **Line up with a song** draws an audio file's waveform under the cues so you can match holds to the music. The song is only drawn: choose it as the stage's audio input to hear it. **Zoom** sets the pixels per second.
+
 ## Locate a cue by show time
 
 Open **Show clock** on the Cue list. Enter **Elapsed seconds** and click **Locate cue**. For a list with 20-second holds, 24.5 seconds takes the second cue at 4.5 seconds into its hold. Locations follow the displayed cue order. Entering a time beyond the final hold keeps the current cue.

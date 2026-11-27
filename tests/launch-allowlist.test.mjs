@@ -50,6 +50,7 @@ test('launcher serves runtime assets and refuses everything else', { skip: !pyth
       '/.git/config',
       '/.gitignore',
       '/launch.py',
+      '/bridge.py',
       '/README.md',
       '/tests/studio-smoke.cjs',
       '/tools/build-portable.py',

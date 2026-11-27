@@ -17,7 +17,8 @@ import {
   readShow,
 } from './project.js';
 import { icon, mountIcons } from './icons.js';
-import { mountShowClock } from './show-clock.js';
+import { mountShowClock, locateCue } from './show-clock.js';
+import { mountCueTimeline } from './cue-timeline.js';
 import { nextNavigation, startNavigation } from './cue-navigation.js';
 import { defaultNetworkSettings } from './network-stream.js';
 import {
@@ -175,6 +176,46 @@ const showClock = mountShowClock({
     updateCountdown();
   },
 });
+// Timeline on the Cue list page: locate, take and change holds by pointer.
+function mountTimeline() {
+  mountCueTimeline($('cue-timeline'), {
+    cues: () => state.cues,
+    position: () => ({ index: cueIndex, elapsed: cueElapsed }),
+    cueName: (i) => state.cues[i]?.label || sceneById(state.cues[i]?.scene)?.name || '',
+    locate(seconds) {
+      const hit = locateCue(state.cues, seconds);
+      if (!hit) return;
+      try {
+        if (!state.playing) togglePlay();
+        if (cueIndex !== hit.index) takeCue(hit.index, 0, startNavigation(hit.index));
+        mixer.active.locate(time, hit.elapsed);
+        dirty = true;
+        cueElapsed = hit.elapsed;
+        updateCountdown();
+      } catch (e) {
+        notify(e.message);
+      }
+    },
+    take(i) {
+      try {
+        if (!state.playing) togglePlay();
+        takeCue(i);
+      } catch (e) {
+        notify(e.message);
+      }
+    },
+    setSeconds(i, seconds, done) {
+      const c = state.cues[i];
+      if (!c) return;
+      c.seconds = seconds;
+      if (done) {
+        renderCues();
+        changed();
+      }
+    },
+    notify,
+  });
+}
 const thumbCache = new Map();
 function notify(message) {
   const el = $('notice');
@@ -1655,6 +1696,7 @@ async function start() {
     },
   });
   mountConnections();
+  mountTimeline();
   armPersistence();
   if (!location.hash.slice(1)) {
     // A reloaded tab returns to its own page. A new tab only reopens the last page
