@@ -312,6 +312,17 @@ function download(blob, filename) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+// Recordings and stills follow Settings › Stills and recording › File name pattern.
+function captureName() {
+  const pattern = settings.get('capture.filename');
+  const d = new Date(),
+    pad = (n) => String(n).padStart(2, '0');
+  const stamp =
+    d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+  if (pattern === 'date') return stamp;
+  if (pattern === 'show-date') return filename() + ' ' + stamp;
+  return filename();
+}
 function filename() {
   return (
     $('show-name')
@@ -996,7 +1007,7 @@ function bind() {
         if (b)
           download(
             b,
-            filename() + ' - ' + clockString(time).replace(/:/g, '-') + '.' + (format === 'jpeg' ? 'jpg' : format),
+            captureName() + ' - ' + clockString(time).replace(/:/g, '-') + '.' + (format === 'jpeg' ? 'jpg' : format),
           );
       },
       'image/' + format,
@@ -1284,11 +1295,13 @@ async function start() {
     getCanvas: () => preview,
     input: signal,
     download,
-    name: filename,
+    name: captureName,
     notify,
     getOptions: () => ({
       fps: Number(settings.get('capture.recordFps')),
       bitrate: Number(settings.get('capture.recordBitrate')) * 1e6,
+      format: settings.get('capture.recordFormat'),
+      size: settings.get('capture.recordSize'),
     }),
   });
   perf = createPerformance({
