@@ -1,3 +1,4 @@
+import { readCueOptions } from './cue-timing.js';
 import { readClockOrigin } from './show-clock.js';
 import { prepareArtwork } from './artwork.js';
 import { validateNetworkSettings } from './network-stream.js';
@@ -109,7 +110,7 @@ export async function readShow(text) {
       throw new Error('Invalid cue look name.');
     const cue = { scene: c.scene, controls: controlsOf(c.controls), seconds: c.seconds };
     if (c.label?.trim()) cue.label = c.label.trim();
-    return cue;
+    return Object.assign(cue, readCueOptions(c));
   });
   const factoryScenes = new Map();
   if (factoryIds.size) {

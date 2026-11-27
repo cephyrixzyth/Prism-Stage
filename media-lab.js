@@ -1,6 +1,14 @@
 import { buildForm, clamp, copy, element } from './lab-form.js';
 import { discardClip, embedImage, prepareClip, storeClip } from './media-assets.js';
-import { cameraStatus, enableCamera, keepCamera, stopCamera } from './media-camera.js';
+import {
+  cameraStatus,
+  enableCamera,
+  keepCamera,
+  listCameras,
+  liveVideoChoice,
+  setLiveVideoChoice,
+  stopCamera,
+} from './media-camera.js';
 import { createMediaPlayer, prepareMedia } from './media-player.js';
 import {
   mediaDefaults,
@@ -146,7 +154,7 @@ function mountEditor(host, settings, onEdit) {
     text: 'Text sprite',
     image: 'Embedded image',
     video: 'Local video',
-    camera: 'Live camera',
+    camera: 'Live camera or screen',
   });
   const shape = form.group('Sprite shape');
   spriteEditor(form, shape);
@@ -278,10 +286,39 @@ function mountEditor(host, settings, onEdit) {
   const enable = element('button', 'Enable camera'),
     disable = element('button', 'Stop camera');
   enable.type = disable.type = 'button';
-  cam.append(enable, disable, cameraHint);
+  // Camera picker, plus screen, window or tab capture as a live source.
+  const pick = document.createElement('select');
+  pick.setAttribute('aria-label', 'Live video source');
+  async function fillPick() {
+    let cams = [];
+    try {
+      cams = await listCameras();
+    } catch {
+      /* optional */
+    }
+    const choice = liveVideoChoice();
+    pick.replaceChildren(new Option('Default camera', ''));
+    for (const c of cams) pick.append(new Option(c.label, c.id));
+    pick.append(new Option('Screen, window or tab…', 'screen'));
+    pick.value = [...pick.options].some((o) => o.value === choice) ? choice : '';
+  }
+  pick.onchange = () => {
+    setLiveVideoChoice(pick.value);
+    enable.textContent = pick.value === 'screen' ? 'Start screen capture' : 'Enable camera';
+    // Switching sources restarts the shared live video.
+    if (cameraStatus().stream) {
+      stopCamera();
+      enable.click();
+    }
+  };
+  fillPick().then(() => {
+    enable.textContent = pick.value === 'screen' ? 'Start screen capture' : 'Enable camera';
+  });
+  cam.append(pick, enable, disable, cameraHint);
   enable.onclick = async () => {
     try {
-      await enableCamera();
+      await enableCamera(pick.value);
+      fillPick();
     } catch (error) {
       if (!disposed) cameraHint.textContent = error.message;
     }
