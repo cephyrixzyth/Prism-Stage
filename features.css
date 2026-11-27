@@ -182,3 +182,85 @@
   font-size: 12px;
   color: var(--muted);
 }
+.text-overlay .to-body {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+}
+.to-line,
+.to-lyrics {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.to-line input,
+.to-lyrics textarea {
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px;
+}
+.to-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.to-status,
+.to-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+.to-list {
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding-left: 22px;
+  font-size: 12px;
+}
+.to-list button {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  padding: 2px 0;
+}
+.to-list button.on {
+  color: var(--accent);
+}
+.to-list button:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.perf-hud {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.72);
+  color: #d8e3cf;
+  pointer-events: none;
+}
+.perf-hud[hidden] {
+  display: none;
+}
+.perf-hud pre {
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0 0 4px;
+  font: 10px/1.35 ui-monospace, monospace;
+  white-space: pre;
+}
+.screen .perf-hud canvas {
+  position: static;
+  inset: auto;
+  max-width: none;
+  display: block;
+  width: 180px;
+  height: 40px;
+}
