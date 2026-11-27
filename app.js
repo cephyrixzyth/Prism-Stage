@@ -39,6 +39,17 @@ import { createPerformance } from './performance.js';
 import { createTabPresence } from './tab-presence.js';
 import { createFrameClock } from './frame-clock.js';
 import { createTempoDetector } from './tempo-detect.js';
+import { mountAudioControls } from './audio-controls.js';
+import { createMidiClock } from './tempo-clock.js';
+import { cueFade, createTakeScheduler, quantizeDelay, shouldAdvance } from './cue-timing.js';
+import { cueOptionsEditor } from './cue-options.js';
+import { MARKS_KEY, autoPool, createSceneMarks } from './scene-marks.js';
+import { mountSceneMarks } from './scene-marks-ui.js';
+import { createMasterFx } from './master-fx.js';
+import { mountTextOverlay } from './text-overlay-ui.js';
+import { createPerfHud, scaledSize } from './perf-hud.js';
+import { mountLtcInput } from './ltc-input.js';
+import { createGamepad } from './gamepad.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -88,7 +99,31 @@ const signal = createInput($('audio-player'), () => {
 // Sensitivity, gate and band weights from Settings apply to every consumer of the input.
 const rawSample = signal.sample,
   shapeAudio = createAudioShaper();
-signal.sample = (t) => shapeAudio(rawSample(t), perf ? perf.values() : settings.values(), t);
+signal.sample = (t) => {
+  const shaped = shapeAudio(rawSample(t), perf ? perf.values() : settings.values(), t);
+  // Tempo position for scenes and shaders (prismBeat): beat and bar phase, BPM.
+  if (local) {
+    const b = local.beatInfo();
+    shaped.bpm = b.bpm;
+    shaped.beat = b.beats;
+    shaped.beatPhase = b.beatPhase;
+    shaped.bar = b.bar;
+    shaped.barPhase = b.barPhase;
+  }
+  return shaped;
+};
+const midiClock = createMidiClock();
+let midiTempoAt = 0;
+// MIDI clock in: follow tempo and beat position when Settings › Tempo source is MIDI clock.
+function receiveMidiRealtime(status, now) {
+  const r = midiClock.receive(status, now);
+  if (!r || r.type !== 'pulse' || settings.get('tempo.source') !== 'midi' || !local) return;
+  if (r.bpm && Math.abs(r.bpm - settings.get('tempo.bpm')) >= 0.1 && now - midiTempoAt > 500) {
+    midiTempoAt = now;
+    settings.set('tempo.bpm', r.bpm);
+  }
+  if (r.downbeat) local.syncBeat(now, r.beat);
+}
 const catalog = () => [...PRESETS, ...state.assets];
 let factoryScenes = new Map();
 const sceneById = (id) => factoryScenes.get(id) || catalog().find((item) => item.id === id);
@@ -109,6 +144,11 @@ let time = 0,
   savedElsewhereNoted = false;
 let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask, local, settingsPage, perf;
 let modulated = false;
+let audioControls;
+const takes = createTakeScheduler();
+const marks = createSceneMarks();
+let marksUi, masterFx, textUi, hud, gamepad;
+let cueFadeSeconds = 0;
 // Media that finishes loading or seeking while paused needs one more program frame.
 onFrameRequest(() => {
   dirty = true;
@@ -337,6 +377,17 @@ function download(blob, filename) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+// Recordings and stills follow Settings › Stills and recording › File name pattern.
+function captureName() {
+  const pattern = settings.get('capture.filename');
+  const d = new Date(),
+    pad = (n) => String(n).padStart(2, '0');
+  const stamp =
+    d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+  if (pattern === 'date') return stamp;
+  if (pattern === 'show-date') return filename() + ' ' + stamp;
+  return filename();
+}
 function filename() {
   return (
     $('show-name')
@@ -346,7 +397,7 @@ function filename() {
   );
 }
 function create(scene, size, c) {
-  const deck = makeDeck(scene, FORMATS[size], c);
+  const deck = makeDeck(scene, scaledSize(FORMATS[size], hud ? hud.scale : 1), c);
   try {
     deck.render(time, signal.sample(time));
     return deck;
@@ -405,9 +456,9 @@ function warmNextCue() {
     ? requestIdleCallback(run, { timeout: 1500 })
     : setTimeout(run, 50);
 }
-function selectScene(scene, controls = DEFAULTS, fade = state.fade, ready = null) {
+function selectScene(scene, controls = DEFAULTS, fade = state.fade, style, ready = null) {
   const deck = ready || takePrepared(scene, controls) || create(scene, state.resolution, controls);
-  mixer.take(deck, state.playing ? fade : 0);
+  mixer.take(deck, state.playing ? fade : 0, style);
   if (scene.factory) factoryScenes.set(scene.id, scene);
   state.scene = scene.id;
   keepUsedFactoryScenes();
@@ -420,10 +471,12 @@ function selectScene(scene, controls = DEFAULTS, fade = state.fade, ready = null
   editor?.refresh();
   workshop?.refresh();
   perf?.sync();
+  marksUi?.sync();
   changed();
 }
 function stopSequence() {
   dropPrepared();
+  takes.cancel();
   showClock.disarm();
   cueIndex = -1;
   cueElapsed = 0;
@@ -435,19 +488,33 @@ function takeCue(index, fade = state.fade, navigation = startNavigation(index), 
   if (!fromClock) showClock.disarm();
   const cue = state.cues[index],
     scene = sceneById(cue.scene);
-  selectScene(scene, cue.controls, fade);
+  takes.cancel();
+  fade = cueFade(cue, fade, state.fade);
+  selectScene(scene, cue.controls, fade, cue);
   cueNavigation = navigation;
   cueIndex = index;
   cueElapsed = 0;
+  cueFadeSeconds = state.playing ? fade : 0;
   syncSequence();
 }
-function stepCue(direction, fade = state.fade) {
+// Manual Go waits for the next beat or bar when Settings › Cues quantises Go;
+// a cue's pre-wait delays its take however it was triggered.
+function stepCue(direction, fade = state.fade, { manual = false } = {}) {
   // Use the warmed-up proposal so a shuffled show plays the cue that was prepared.
   const next =
     direction > 0 && prepared?.from === cueNavigation && prepared.navigation
       ? prepared.navigation
       : nextNavigation(cueNavigation, state.cues.length, state.cueOrder, direction);
-  if (next) takeCue(next.current, fade, next);
+  if (!next) return;
+  const cue = state.cues[next.current];
+  const quantize = manual && direction > 0 ? settings.get('cues.quantize') : 'off';
+  const delay =
+    (direction > 0 ? (cue.preWait || 0) * 1000 : 0) +
+    quantizeDelay(local?.beatInfo(), quantize, settings.get('tempo.beatsPerBar'));
+  if (delay > 1) {
+    takes.schedule(() => takeCue(next.current, fade, next), delay, 'Cue ' + (next.current + 1));
+    updateCountdown();
+  } else takeCue(next.current, fade, next);
 }
 function syncSequence() {
   $('sequence').innerHTML =
@@ -474,7 +541,20 @@ function updateCountdown() {
       Math.max(0, Math.ceil(cue.seconds - cueElapsed)) +
       (showClock.following ? ' s remaining · timecode' : cueHeld ? ' s remaining · held' : ' s remaining')
     : '';
-  if ($('cue-status').textContent !== status) $('cue-status').textContent = status;
+  const waiting = takes.status();
+  const full = waiting
+    ? (status ? status + ' · ' : '') + waiting
+    : cue?.advance === 'manual'
+      ? status.replace(/\d+ s remaining( · held)?/, 'waiting for Go')
+      : cue?.advance === 'follow'
+        ? status.replace(/\d+ s remaining/, 'auto-follow')
+        : status;
+  if ($('cue-status').textContent !== full) $('cue-status').textContent = full;
+  const note = cue?.notes || '';
+  if ($('cue-note').textContent !== note) {
+    $('cue-note').textContent = note;
+    $('cue-note').hidden = !note;
+  }
 }
 function node(tag, cls, txt) {
   const el = document.createElement(tag);
@@ -564,11 +644,19 @@ function renderCues() {
     });
     up.disabled = i === 0;
     down.disabled = i === state.cues.length - 1;
+    const options = cueOptionsEditor(c, i, {
+      showFade: () => state.fade,
+      onChange: () => {
+        changed();
+        updateCountdown();
+      },
+    });
     row.append(
       node('span', null, String(i + 1).padStart(2, '0')),
       play,
       identity,
       hold,
+      options.button,
       capture,
       up,
       down,
@@ -579,6 +667,7 @@ function renderCues() {
         renderCues();
         changed();
       }),
+      options.panel,
     );
     return row;
   });
@@ -670,7 +759,8 @@ function renderGallery() {
   const filtered = all.filter(
     (p) =>
       (!filter || p.family === filter) &&
-      (!query || (p.name + ' ' + p.family).toLowerCase().includes(query)),
+      (!query || (p.name + ' ' + p.family).toLowerCase().includes(query)) &&
+      (!marksUi || marksUi.accepts(p)),
   );
   $('scene-count').textContent = String(all.length);
   $('empty-search').hidden = filtered.length > 0;
@@ -708,6 +798,7 @@ function renderGallery() {
     return b;
   });
   $('gallery').replaceChildren(...cards);
+  marksUi?.decorate($('gallery'));
   highlight();
 }
 function refreshFamilies() {
@@ -754,11 +845,15 @@ function setControl(name, value) {
 function cueAction(direction, fade) {
   if (!state.cues.length) return notify('Add cues in the Cue list first.');
   if (!state.playing) togglePlay();
-  stepCue(direction, fade);
+  stepCue(direction, fade, { manual: true });
 }
 // Steps through the scene library in gallery order, wrapping at either end.
-function stepScene(direction, fade = state.fade) {
-  const all = catalog();
+// Autopilot passes its own fade; it then skips scenes marked "never auto-pick"
+// and follows Settings › Tempo › Autopilot pool.
+function stepScene(direction, fade) {
+  const auto = fade !== undefined;
+  if (!auto) fade = state.fade;
+  const all = auto ? autoPool(catalog(), marks, settings.get('tempo.pool')) : catalog();
   if (!all.length) return;
   const at = all.findIndex((p) => p.id === state.scene);
   const next = all[(at < 0 ? 0 : at + direction + all.length) % all.length];
@@ -768,6 +863,7 @@ function stepScene(direction, fade = state.fade) {
 function syncInput() {
   $('audio-source').value = signal.mode;
   $('track-tools').hidden = signal.mode !== 'track';
+  audioControls?.sync();
 }
 async function visitPresetLibrary() {
   try {
@@ -1031,7 +1127,7 @@ function bind() {
         if (b)
           download(
             b,
-            filename() + ' - ' + clockString(time).replace(/:/g, '-') + '.' + (format === 'jpeg' ? 'jpg' : format),
+            captureName() + ' - ' + clockString(time).replace(/:/g, '-') + '.' + (format === 'jpeg' ? 'jpg' : format),
           );
       },
       'image/' + format,
@@ -1066,7 +1162,7 @@ function bind() {
       if (cueIndex >= 0) stopSequence();
       else if (state.cues.length) {
         if (!state.playing) togglePlay();
-        stepCue(1);
+        stepCue(1, state.fade, { manual: true });
       }
     } catch (e) {
       notify(e.message);
@@ -1076,7 +1172,7 @@ function bind() {
     $(id).onclick = () => {
       try {
         if (!state.playing) togglePlay();
-        stepCue(direction, id === 'cue-cut' ? 0 : state.fade);
+        stepCue(direction, id === 'cue-cut' ? 0 : state.fade, { manual: true });
       } catch (e) {
         notify(e.message);
       }
@@ -1142,8 +1238,10 @@ function bind() {
       return;
     }
     try {
-      if (next === 'mic') await signal.useMic();
-      else signal.set(next);
+      if (next === 'mic') await signal.useMic(settings.get('audio.device'));
+      else if (next === 'system') {
+        if (await signal.useSystem()) notify('Listening to shared audio.');
+      } else signal.set(next);
     } catch (e) {
       notify('Audio input: ' + e.message);
     }
@@ -1177,6 +1275,7 @@ function bind() {
       notify('This show was saved from another tab. Reload to see those changes here.');
     }
     if (e.key === SETTINGS_KEY && e.newValue) settings.adopt(e.newValue);
+    if (e.key === MARKS_KEY && e.newValue) marks.adopt(e.newValue);
   });
   window.addEventListener('pagehide', (e) => {
     saveLive(true);
@@ -1203,7 +1302,7 @@ let last = 0,
   frameCount = 0;
 // Auto tempo: feed the audio energy every frame, re-estimate once a second.
 function followTempo(stamp, a) {
-  if (!settings.get('tempo.detect') || !state.playing) {
+  if (!settings.get('tempo.detect') || settings.get('tempo.source') === 'midi' || !state.playing) {
     if (tempoCheck) {
       tempoDetector.reset();
       tempoCheck = 0;
@@ -1284,8 +1383,10 @@ function animate(stamp) {
   try {
     if (cueIndex >= 0 && state.playing && !cueHeld && !showClock.following) {
       cueElapsed += dt;
-      if (cueElapsed >= state.cues[cueIndex].seconds) stepCue(1);
+      if (!takes.pending && shouldAdvance(state.cues[cueIndex], cueElapsed, cueFadeSeconds)) stepCue(1);
     }
+    const workStart = performance.now();
+    if (state.playing) takes.tick(stamp);
     const a = signal.sample(time);
     followTempo(stamp, a);
     if ((state.playing || dirty) && local.shouldRender(stamp)) {
@@ -1302,10 +1403,13 @@ function animate(stamp) {
       if (local.frozen) mixer.display(state.blackout);
       else mixer.render(time, dt, a, state.blackout);
       perf.composite(time, a, state.blackout, local.frozen, stamp);
+      masterFx?.apply(state.blackout, time, a);
       local.postProcess(state.blackout);
       perf.limit(state.blackout, stamp);
       dirty = false;
     }
+    hud?.frame(stamp, performance.now() - workStart);
+    gamepad?.poll();
     local.renderOutputs(stamp);
     projection.renderFrame();
     remote?.renderFrame();
@@ -1364,6 +1468,7 @@ async function start() {
       midi = mountMidi($('performance-midi'), {
         onTimecode: (clock) => showClock.receive(clock),
         onClockPortChange: () => showClock.portChanged(),
+        onRealtime: receiveMidiRealtime,
         setControl,
         nextCue: () => jump(1),
         previousCue: () => jump(-1),
@@ -1379,11 +1484,13 @@ async function start() {
     getCanvas: () => preview,
     input: signal,
     download,
-    name: filename,
+    name: captureName,
     notify,
     getOptions: () => ({
       fps: Number(settings.get('capture.recordFps')),
       bitrate: Number(settings.get('capture.recordBitrate')) * 1e6,
+      format: settings.get('capture.recordFormat'),
+      size: settings.get('capture.recordSize'),
     }),
   });
   perf = createPerformance({
@@ -1402,7 +1509,7 @@ async function start() {
       if (!scene) throw new Error('That scene is no longer in this show.');
       const fits = deck && deck.canvas.width === FORMATS[state.resolution][0] && deck.canvas.height === FORMATS[state.resolution][1];
       if (deck && !fits) deck.dispose();
-      selectScene(scene, controls, 0, fits ? deck : null);
+      selectScene(scene, controls, 0, undefined, fits ? deck : null);
       stopSequence();
     },
     currentScene: () => state.scene,
@@ -1413,7 +1520,18 @@ async function start() {
   local = createLocalStage({
     settings,
     values: perf.values,
-    extraHandlers: perf.handlers,
+    extraHandlers: {
+      ...perf.handlers,
+      textNext: () => textUi?.next(),
+      textPrev: () => textUi?.prev(),
+      textClear: () => textUi?.clear(),
+      fxReset: () => {
+        for (const [k, v] of Object.entries({ 'fx.mirror': 'off', 'fx.kaleido': 0, 'fx.split': 0, 'fx.splitAudio': 0, 'fx.pixel': 1, 'fx.trails': 0, 'fx.zoom': 1 }))
+          settings.set(k, v);
+        notify('Master effects off.');
+      },
+      hud: () => settings.set('ui.hud', !settings.get('ui.hud')),
+    },
     program: preview,
     notify,
     invalidate: () => {
@@ -1441,13 +1559,84 @@ async function start() {
       },
       stepScene,
       randomScene(fade = state.fade) {
-        const all = catalog().filter((p) => p.id !== state.scene);
+        const all = autoPool(catalog(), marks, settings.get('tempo.pool')).filter((p) => p.id !== state.scene);
         if (!all.length) return;
         selectScene(all[Math.floor(Math.random() * all.length)], DEFAULTS, fade);
         stopSequence();
       },
       still: () => $('still').click(),
       record: () => $('record-program').click(),
+    },
+  });
+  masterFx = createMasterFx({
+    program: preview,
+    values: () => (perf ? perf.values() : settings.values()),
+    invalidate: () => {
+      dirty = true;
+    },
+  });
+  textUi = mountTextOverlay($('text-overlay-host'), {
+    fx: masterFx,
+    notify,
+  });
+  mountLtcInput($('cue-clock-state').parentElement, {
+    receive: (clock) => showClock.receive(clock),
+    arm() {
+      const chase = $('cue-chase');
+      if (!chase.checked) {
+        chase.checked = true;
+        chase.dispatchEvent(new Event('change'));
+      }
+    },
+    notify,
+  });
+  gamepad = createGamepad({ settings, run: (id) => local.run(id), notify });
+  hud = createPerfHud({ settings, host: $('monitor-screen'), program: preview, notify });
+  marksUi = mountSceneMarks({
+    marks,
+    settings,
+    host: $('scene-marks-host'),
+    filterHost: $('family'),
+    currentScene: () => state.scene,
+    currentControls: () => ({ ...state.controls }),
+    notify,
+    refreshGallery: () => renderGallery(),
+    takeScene(id) {
+      const scene = sceneById(id);
+      if (!scene) throw new Error('That scene is not in this show.');
+      if (!state.playing) togglePlay();
+      selectScene(scene, DEFAULTS, state.fade);
+      stopSequence();
+    },
+    renderVariant(controls, target) {
+      const deck = makeDeck(sceneById(state.scene), [target.width, target.height], controls);
+      try {
+        for (let n = 0; n < 6; n++) deck.render(time + n / 30, signal.sample(time));
+        target.getContext('2d').drawImage(deck.canvas, 0, 0, target.width, target.height);
+      } finally {
+        deck.dispose();
+      }
+    },
+    takeVariant(controls) {
+      selectScene(sceneById(state.scene), controls, state.fade);
+      stopSequence();
+    },
+    addVariantCue(controls) {
+      if (state.cues.length >= 256) throw new Error('The cue list holds up to 256 entries.');
+      state.cues.push({ scene: state.scene, seconds: 20, controls: { ...controls } });
+      renderCues();
+      changed();
+    },
+  });
+  audioControls = mountAudioControls({
+    signal,
+    settings,
+    notify,
+    row: $('audio-device-row'),
+    select: $('audio-device'),
+    onChange: () => {
+      syncInput();
+      dirty = true;
     },
   });
   settingsPage = mountSettingsPage($('settings-page'), {

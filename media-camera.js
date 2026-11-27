@@ -36,8 +36,46 @@ export function keepCamera(listener) {
     });
   };
 }
+// Live video choice: '' (default camera), a camera deviceId, or 'screen' for a
+// screen, window or tab capture. Remembered on this computer.
+const CHOICE_KEY = 'prism-stage.live-video.v1';
+export function liveVideoChoice() {
+  try {
+    return localStorage.getItem(CHOICE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+export function setLiveVideoChoice(value) {
+  try {
+    localStorage.setItem(CHOICE_KEY, String(value || '').slice(0, 200));
+  } catch {
+    /* optional */
+  }
+}
+export async function listCameras() {
+  if (!navigator.mediaDevices?.enumerateDevices) return [];
+  const all = await navigator.mediaDevices.enumerateDevices();
+  return all
+    .filter((d) => d.kind === 'videoinput' && d.deviceId)
+    .map((d, i) => ({ id: d.deviceId, label: d.label || 'Camera ' + (i + 1) }));
+}
+function requestVideo(choice) {
+  if (choice === 'screen') {
+    if (!navigator.mediaDevices?.getDisplayMedia)
+      throw new Error('Screen capture is not available in this browser.');
+    return navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 60 }, audio: false, selfBrowserSurface: 'exclude' });
+  }
+  const video = choice ? { deviceId: { exact: choice } } : true;
+  return navigator.mediaDevices.getUserMedia({ video, audio: false }).catch((e) => {
+    // A remembered camera that is unplugged falls back to the default one.
+    if (choice && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError'))
+      return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    throw e;
+  });
+}
 // This is called only by the explicit Enable camera button.
-export async function enableCamera() {
+export async function enableCamera(choice = liveVideoChoice()) {
   if (stream || requesting) return;
   if (!navigator.mediaDevices?.getUserMedia)
     throw new Error('Camera input needs a secure localhost or HTTPS page and browser camera support.');
@@ -45,7 +83,7 @@ export async function enableCamera() {
   requesting = true;
   emit();
   try {
-    const obtained = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    const obtained = await requestVideo(choice);
     if (ticket !== generation || !owners) {
       obtained.getTracks().forEach((t) => t.stop());
       return;
@@ -55,7 +93,9 @@ export async function enableCamera() {
   } catch (e) {
     if (ticket !== generation) return;
     const note =
-      e.name === 'NotAllowedError'
+      e.name === 'NotAllowedError' && choice === 'screen'
+        ? 'Screen capture was cancelled or blocked.'
+        : e.name === 'NotAllowedError'
         ? 'Camera access was denied. Allow video for this local studio, then click Enable camera.'
         : e.name === 'NotFoundError'
           ? 'No camera was found. Connect a camera and try again.'

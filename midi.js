@@ -425,7 +425,8 @@ export function mountMidi(host, actions = {}) {
       if (bytes[0] === 0xf1) {
         const clock = timecode.read(bytes);
         if (clock) actions.onTimecode?.(clock);
-      } else router.receive(bytes);
+      } else if (bytes[0] >= 0xf8) actions.onRealtime?.(bytes[0], performance.now());
+      else router.receive(bytes);
     },
   });
   const supports = typeof nav?.requestMIDIAccess === 'function';
