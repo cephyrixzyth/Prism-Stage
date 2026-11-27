@@ -4,7 +4,7 @@ const LINES_KEY = 'prism-stage.text-lines.v1';
 
 export function mountTextOverlay(host, { fx, notify }) {
   const box = document.createElement('details');
-  box.className = 'capture-settings text-overlay';
+  box.className = 'text-overlay';
   box.innerHTML = `<summary>Text and lyrics</summary><div class="to-body">
 <label class="to-line">Line to show<input type="text" maxlength="400" data-t="line" placeholder="Type, then press Enter to show"></label>
 <div class="to-buttons"><button type="button" class="secondary" data-t="show" id="text-show">Show</button><button type="button" class="secondary" data-t="prev" id="text-prev">◀ Line</button><button type="button" class="secondary" data-t="next" id="text-next">Line ▶</button><button type="button" class="secondary" data-t="clear" id="text-clear">Hide</button><span class="to-status" data-t="status" role="status"></span></div>
