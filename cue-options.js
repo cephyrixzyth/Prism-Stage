@@ -45,7 +45,8 @@ export function cueOptionsEditor(cue, index, { showFade, onChange }) {
   fade.min = 0;
   fade.max = 60;
   fade.step = 0.1;
-  fade.placeholder = 'Show (' + showFade() + ' s)';
+  fade.placeholder = 'Show';
+  fade.title = 'Empty uses the show crossfade (' + showFade() + ' s)';
   fade.value = cue.fade ?? '';
   fade.onchange = () => {
     const n = fade.value === '' ? undefined : Number(fade.value);
