@@ -2,8 +2,9 @@
 // strobe with a photosensitive flash limiter, and MIDI / keyboard Learn for
 // any control in the studio that has an id.
 import { icon } from './icons.js';
-import { eventCode, ACTIONS } from './settings.js';
+import { eventCode, ACTIONS, typingTarget, SLIDER_KEYS } from './settings.js';
 import { decodeMidi } from './midi.js';
+import { claimMidi, registerMidiOwner } from './midi-claims.js';
 import {
   PERFORMANCE_KEY,
   TARGETS,
@@ -18,6 +19,8 @@ import {
   strobeLit,
   createFlashGuard,
   describeSource,
+  takeSnapshot,
+  DECK_DEFAULTS,
 } from './performance-model.js';
 
 const el = (tag, cls, text) => {
@@ -64,6 +67,7 @@ export function createPerformance({
   makeDeck,
   takeScene,
   currentScene,
+  currentControls = () => ({}),
   setControl,
   sceneName,
   storage = globalThis.localStorage,
@@ -260,7 +264,36 @@ export function createPerformance({
   const takeBtn = btn('xfade-take', 'Take deck B live and reset the fader', 'Take B');
   const cueLive = btn('xfade-copy', 'Load the live scene into deck B', 'A → B');
   abButtons.append(autoBtn, takeBtn, cueLive);
-  abCard.append(deckA, fader, deckB, abButtons);
+  // Deck B's own controls, so the cued look can be shaped before it goes live.
+  const bControls = el('div', 'perf-deck-controls');
+  const bInputs = {};
+  for (const [key, label] of [['intensity', 'Intensity'], ['scale', 'Scale'], ['motion', 'Motion'], ['hue', 'Hue']]) {
+    const box = el('label', 'perf-mini');
+    const r = range('deck-b-' + key, 0, 1, 0.01, 'Deck B ' + label.toLowerCase());
+    box.append(el('span', null, label), r);
+    r.addEventListener('input', () => {
+      store.controlsB[key] = r.valueAsNumber;
+      paint(r, r.valueAsNumber);
+      if (bDeck) bDeck.controls = { ...store.controlsB };
+      save();
+      invalidate();
+    });
+    r.addEventListener('dblclick', () => {
+      store.controlsB[key] = DECK_DEFAULTS[key];
+      syncBControls();
+      if (bDeck) bDeck.controls = { ...store.controlsB };
+      save();
+    });
+    bInputs[key] = r;
+    bControls.append(box);
+  }
+  function syncBControls() {
+    for (const [key, r] of Object.entries(bInputs)) {
+      r.value = store.controlsB[key];
+      paint(r, store.controlsB[key]);
+    }
+  }
+  abCard.append(deckA, fader, deckB, bControls, abButtons);
   grid.append(abCard);
   function fillScenes() {
     const keep = store.sceneB;
@@ -316,23 +349,43 @@ export function createPerformance({
     store.crossfader = autoXfade.from + (autoXfade.to - autoXfade.from) * p;
     syncAB();
     if (p >= 1) {
+      const then = autoXfade.then;
       autoXfade = null;
       save();
+      if (then === 'take') promoteB();
     }
   }
+  // Take B finishes the crossfade first, then hands the running deck B to the
+  // program, so the look carries on without a cut or a restart.
   function takeB() {
     if (!store.sceneB) return notify('Choose a scene for deck B first.');
+    const x = store.crossfader;
+    const seconds = settings.get('xfade.seconds') * (1 - x);
+    if (x < 0.999 && seconds > 0.05) {
+      autoXfade = { from: x, to: 1, start: performance.now(), seconds, then: 'take' };
+      invalidate();
+      return;
+    }
+    promoteB();
+  }
+  function promoteB() {
     const next = store.sceneB,
-      previous = currentScene();
+      previous = currentScene(),
+      previousControls = currentControls(),
+      controls = { ...store.controlsB };
+    let deck = bDeck;
+    bDeck = null;
     try {
-      takeScene(next);
+      takeScene(next, deck, controls);
     } catch (e) {
+      deck?.dispose();
       return notify(e.message);
     }
     store.sceneB = previous;
+    store.controlsB = { ...DECK_DEFAULTS, ...previousControls };
     autoXfade = null;
-    disposeB();
     fillScenes();
+    syncBControls();
     setCrossfader(0);
   }
   function disposeB() {
@@ -357,7 +410,7 @@ export function createPerformance({
     if (bDeck && (bDeck.canvas.width !== program.width || bDeck.canvas.height !== program.height)) disposeB();
     if (!bDeck) {
       try {
-        bDeck = makeDeck(store.sceneB);
+        bDeck = makeDeck(store.sceneB, store.controlsB);
       } catch (e) {
         store.sceneB = '';
         fillScenes();
@@ -497,7 +550,7 @@ export function createPerformance({
     const hz = strobeRate(v, v['tempo.bpm']);
     rateOut.textContent = (Math.round(hz * 10) / 10) + ' Hz';
     limiter.textContent = v['safety.limiter']
-      ? 'Flash limiter on · at most ' + v['safety.maxFlashes'] + ' flashes per second.'
+      ? 'Flash limiter on · at most ' + v['safety.maxFlashes'] + ' flashes per second. It reads overall brightness, so it cannot catch every flash.'
       : 'Flash limiter is off. Fast strobes can trigger seizures in people with photosensitive epilepsy.';
     limiter.classList.toggle('warn', !v['safety.limiter']);
   }
@@ -534,6 +587,8 @@ export function createPerformance({
     for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
     return sum / (255 * (d.length / 4));
   }
+  let lastProbe = -Infinity,
+    heldFresh = false;
   function limit(black, now) {
     const v = values();
     if (!v['safety.limiter']) return;
@@ -541,14 +596,27 @@ export function createPerformance({
     if (held.width !== width || held.height !== height) {
       held.width = width;
       held.height = height;
+      heldFresh = false;
       guard.reset();
     }
-    const k = guard.check(black ? 0 : luminance(), now, {
-      maxFlashes: v['safety.maxFlashes'],
-      threshold: v['safety.threshold'],
-    });
+    if (black) {
+      // Blackout is never softened: the screen goes dark at once.
+      guard.dark();
+      heldCtx.fillStyle = '#000';
+      heldCtx.fillRect(0, 0, width, height);
+      heldFresh = true;
+      return;
+    }
+    const max = v['safety.maxFlashes'];
+    const armed = strobeOn || holding || guard.armed(now, max);
+    // Reading pixels back stalls the graphics pipeline, so sample at about 30 Hz
+    // until flashing starts, then every frame. 30 Hz still sees every swing of a
+    // flash pattern fast enough to matter (3 per second).
+    if (!armed && now - lastProbe < 32) return;
+    lastProbe = now;
+    const k = guard.check(luminance(), now, { maxFlashes: max, threshold: v['safety.threshold'] });
     const ctx = program.getContext('2d');
-    if (k < 1) {
+    if (k < 1 && heldFresh) {
       ctx.save();
       ctx.globalAlpha = 1 - k;
       ctx.drawImage(held, 0, 0);
@@ -559,11 +627,83 @@ export function createPerformance({
         setTimeout(() => (limitNote.hidden = true), 2500);
       }
     }
-    heldCtx.drawImage(program, 0, 0);
+    // The full-frame copy is only needed while the limiter may engage.
+    if (armed || k < 1) {
+      heldCtx.drawImage(program, 0, 0);
+      heldFresh = true;
+    } else heldFresh = false;
   }
   const limitNote = el('p', 'perf-hint perf-limiting', 'Flash limiter is softening rapid flashes.');
   limitNote.hidden = true;
   strobeCard.append(limitNote);
+
+  // ── Snapshots ─────────────────────────────────────────────────────────
+  // Eight slots that store and recall macro positions, LFO switches, the
+  // crossfader and deck B. Press Store, then a slot; press a slot to recall it.
+  const snapCard = el('div', 'perf-card perf-snapshots');
+  const snapHead = el('div', 'perf-row');
+  snapHead.append(el('h3', null, 'Snapshots'));
+  const storeBtn = btn('snap-store', 'Store the current performance in the next slot you press', 'Store');
+  storeBtn.setAttribute('aria-pressed', 'false');
+  snapHead.append(storeBtn);
+  const snapRow = el('div', 'perf-snap-row');
+  let storing = false;
+  const snapButtons = store.snapshots.map((_, i) => {
+    const b = btn('snap-' + (i + 1), 'Snapshot ' + (i + 1), String(i + 1));
+    b.addEventListener('click', () => (storing ? storeSnapshot(i) : recallSnapshot(i)));
+    snapRow.append(b);
+    return b;
+  });
+  snapCard.append(snapHead, snapRow, el('p', 'perf-hint', 'Store, then press a slot. Press a slot to recall it.'));
+  grid.append(snapCard);
+  on(storeBtn, 'click', () => {
+    storing = !storing;
+    syncSnapshots();
+  });
+  function storeSnapshot(i) {
+    store.snapshots[i] = takeSnapshot(store, 'Snapshot ' + (i + 1));
+    storing = false;
+    save();
+    syncSnapshots();
+    notify('Stored snapshot ' + (i + 1) + '.');
+  }
+  function recallSnapshot(i) {
+    const snap = store.snapshots[i];
+    if (!snap) return notify('Snapshot ' + (i + 1) + ' is empty. Press Store, then this slot.');
+    store.macros.forEach((m, k) => {
+      m.value = snap.macros[k];
+      applyMacro(m);
+      syncMacro(k);
+    });
+    store.lfos.forEach((l, k) => {
+      Object.assign(l, snap.lfos[k]);
+      syncLfo(k);
+    });
+    if (snap.sceneB !== store.sceneB) {
+      store.sceneB = snap.sceneB;
+      disposeB();
+      fillScenes();
+    }
+    store.controlsB = { ...snap.controlsB };
+    if (bDeck) bDeck.controls = { ...store.controlsB };
+    syncBControls();
+    autoXfade = null;
+    setCrossfader(snap.crossfader);
+    syncSnapshots(i);
+    notify('Recalled snapshot ' + (i + 1) + '.');
+  }
+  let lastRecalled = -1;
+  function syncSnapshots(recalled) {
+    if (recalled !== undefined) lastRecalled = recalled;
+    storeBtn.setAttribute('aria-pressed', String(storing));
+    snapCard.classList.toggle('storing', storing);
+    snapButtons.forEach((b, i) => {
+      const filled = !!store.snapshots[i];
+      b.classList.toggle('filled', filled);
+      b.setAttribute('aria-pressed', String(i === lastRecalled));
+      b.title = (storing ? 'Store in slot ' : filled ? 'Recall snapshot ' : 'Empty slot ') + (i + 1);
+    });
+  }
 
   // ── Learn ──────────────────────────────────────────────────────────────
   const mapCard = el('div', 'perf-card perf-mappings');
@@ -657,6 +797,10 @@ export function createPerformance({
     save();
     renderMappings();
     let extra = '';
+    if (!source.startsWith('key:')) {
+      const removed = claimMidi(source, 'learn');
+      if (removed.length) extra = ' It no longer drives ' + removed.join(', ') + '.';
+    }
     if (source.startsWith('key:')) {
       const code = source.slice(4);
       const clash = ACTIONS.find(([id]) => settings.get('keys.' + id) === code);
@@ -753,7 +897,6 @@ export function createPerformance({
       if (prompt) notify('MIDI is unavailable, so Learn will use keys only.');
     }
   }
-  const typing = (t) => t?.closest?.('input:not([type=range]):not([type=checkbox]),select,textarea,[contenteditable]:not([contenteditable="false"])');
   const keysDown = new Set();
   on(
     window,
@@ -771,7 +914,8 @@ export function createPerformance({
         e.stopPropagation();
         return bind('key:' + eventCode(e));
       }
-      if (e.repeat || typing(e.target)) return;
+      if (e.repeat || typingTarget(e.target)) return;
+      if (e.target?.closest?.('input[type=range]') && SLIDER_KEYS.has(e.code)) return;
       const code = eventCode(e);
       const source = 'key:' + code;
       if (!store.bindings.some((b) => b.source === source)) return;
@@ -793,12 +937,27 @@ export function createPerformance({
     true,
   );
   if (store.bindings.some((b) => !b.source.startsWith('key:'))) connectMidi(false);
+  disposers.push(
+    registerMidiOwner('learn', {
+      has: (source) => store.bindings.some((b) => b.source === source),
+      forget(source) {
+        const gone = store.bindings.filter((b) => b.source === source);
+        if (!gone.length) return '';
+        store.bindings = store.bindings.filter((b) => b.source !== source);
+        save();
+        renderMappings();
+        return gone.map((b) => labelFor(b.target)).join(', ');
+      },
+    }),
+  );
 
   function sync() {
     store.macros.forEach((_, i) => syncMacro(i));
     store.lfos.forEach((_, i) => syncLfo(i));
     syncAB();
+    syncBControls();
     syncStrobe();
+    syncSnapshots();
   }
   disposers.push(
     settings.subscribe((keys) => {

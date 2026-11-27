@@ -724,3 +724,46 @@ html.learning .learn-pending {
 .perf-mappings {
   grid-column: 1 / -1;
 }
+
+/* Deck B controls */
+.perf-deck-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+.perf-mini {
+  display: grid;
+  gap: 2px;
+  font-size: 10.5px;
+  color: var(--muted);
+  min-width: 0;
+}
+.perf-mini input {
+  width: 100%;
+}
+
+/* Snapshots */
+.perf-snap-row {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 5px;
+}
+.perf-snap-row button {
+  padding: 8px 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.55;
+}
+.perf-snap-row button.filled {
+  opacity: 1;
+}
+.perf-snapshots.storing .perf-snap-row button {
+  opacity: 1;
+  outline: 1px dashed var(--accent);
+  outline-offset: 1px;
+}
+@media (max-width: 520px) {
+  .perf-snap-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

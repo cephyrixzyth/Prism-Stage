@@ -3,7 +3,7 @@
 // and drive everything from configurable keyboard shortcuts.
 import { createMappedOutput } from './projection.js';
 import { icon } from './icons.js';
-import { ACTIONS, eventCode, keyLabel, lookFilter, tapTempo } from './settings.js';
+import { ACTIONS, eventCode, keyLabel, lookFilter, tapTempo, typingTarget, SLIDER_KEYS } from './settings.js';
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -561,12 +561,18 @@ export function createLocalStage({
     if (e.key === 'Escape') {
       if (!help.hidden) return hideHelp();
       if (presenting) return stopPresent();
+      // Esc hands the keyboard back to the shortcuts from a focused control.
+      if (e.target?.closest?.('input[type=range],input[type=checkbox],button,select')) e.target.blur();
     }
     const values = v();
     if (!values['keys.enabled'] || e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target;
-    if (t.closest?.('input,select,textarea,[contenteditable]:not([contenteditable="false"])')) return;
-    if (t.closest?.('button,a,summary') && (e.code === 'Space' || e.code === 'Enter')) return;
+    if (typingTarget(t)) return;
+    // Sliders, switches and buttons keep the keys they use themselves; every other
+    // shortcut (blackout included) still works while one of them has focus.
+    if (t.closest?.('input[type=range]') && SLIDER_KEYS.has(e.code)) return;
+    if (t.closest?.('button,a,summary,input[type=checkbox],input[type=radio]') && (e.code === 'Space' || e.code === 'Enter'))
+      return;
     const code = eventCode(e);
     if (values['keys.cueNumbers'] && /^Digit[1-9]$/.test(code)) {
       e.preventDefault();

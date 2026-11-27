@@ -842,6 +842,8 @@ export function createProjection({
         continue;
       }
       if (entry.target?.canvas !== canvas) entry.target = surface(canvas);
+      // Heartbeat for the output window's stall notice.
+      entry.win.prismFrameAt = Date.now();
       const w = entry.win.innerWidth,
         h = entry.win.innerHeight;
       paint(
