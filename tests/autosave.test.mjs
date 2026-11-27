@@ -124,3 +124,43 @@ test('a full storage surfaces as an error from save', () => {
   assert.throws(() => a.save('y'.repeat(20)));
   assert.equal(a.unsaved, true);
 });
+
+test('a recovery copy too large for localStorage moves to the overflow store', async () => {
+  const storage = memoryStorage(300);
+  const big = new Map();
+  const overflow = {
+    put: async (k, v) => void big.set(k, v),
+    get: async (k) => big.get(k),
+    delete: async (k) => void big.delete(k),
+  };
+  const make = () => createAutosave('show', { storage, overflow, makeStamp: () => 'stamp-' + ++counter });
+  const a = make(),
+    b = make();
+  a.load();
+  b.load();
+  a.touch();
+  a.save('A'.repeat(100));
+  b.touch();
+  // b overwrites a's record, which no longer fits beside it in localStorage.
+  assert.equal(b.save('B'.repeat(150)), 'saved-kept');
+  const copy = b.recovery();
+  assert.equal(copy.raw, null);
+  assert.equal(copy.where, 'overflow');
+  assert.equal(await b.recoveryText(), 'A'.repeat(100));
+  b.discardRecovery();
+  await Promise.resolve();
+  assert.equal(b.recovery(), null);
+  assert.equal(big.size, 0);
+});
+
+test('without an overflow store, a lost recovery copy is reported', () => {
+  const storage = memoryStorage(300);
+  const a = createAutosave('show', { storage }),
+    b = createAutosave('show', { storage });
+  a.load();
+  b.load();
+  a.touch();
+  a.save('A'.repeat(100));
+  b.touch();
+  assert.equal(b.save('B'.repeat(150)), 'saved-lost');
+});

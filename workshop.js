@@ -18,7 +18,7 @@ import {
   valueAt,
 } from './artwork.js';
 import { DEFAULTS, MAX_SHOW } from './project.js';
-import { addClipReferences } from './media-assets.js';
+import { addClipReferences, snapshotStore } from './media-assets.js';
 import { createAutosave } from './autosave.js';
 
 const STORE = 'prism-stage.workshop.v1';
@@ -105,7 +105,7 @@ export function createWorkshop({
       return { name: draft.name, model: prepared.model, ratio: getRatio() };
     },
   });
-  const drafts = createAutosave(STORE);
+  const drafts = createAutosave(STORE, { overflow: snapshotStore });
   const tabs = [...host.querySelectorAll('[data-tab]')],
     previewCache = new Map();
   let draft = null,

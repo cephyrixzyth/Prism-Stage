@@ -1,6 +1,31 @@
 // Settings page: every preference is generated from the schema in settings.js,
 // so a new option needs one schema entry and nothing here.
 import { SECTIONS, keyLabel, eventCode, keyConflict } from './settings.js';
+import { PERFORMANCE_KEY } from './performance-model.js';
+import { localUsage, storageStatus, requestPersistence, formatBytes } from './storage-health.js';
+
+const MIDI_KEY = 'prism-stage.midi.v1';
+// A rig file being imported waits here across the reload that applies it.
+export const PENDING_RIG_KEY = 'prism-stage.pending-rig';
+
+// Called at startup, before the panels read their stores.
+export function applyPendingRig(session = globalThis.sessionStorage, storage = globalThis.localStorage) {
+  let rig;
+  try {
+    rig = JSON.parse(session.getItem(PENDING_RIG_KEY) || 'null');
+    session.removeItem(PENDING_RIG_KEY);
+  } catch {
+    return false;
+  }
+  if (!rig) return false;
+  try {
+    if (rig.performance) storage.setItem(PERFORMANCE_KEY, JSON.stringify(rig.performance));
+    if (rig.midi) storage.setItem(MIDI_KEY, JSON.stringify(rig.midi));
+  } catch {
+    return false;
+  }
+  return true;
+}
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -16,7 +41,7 @@ function display(item, value) {
   return '';
 }
 
-export function mountSettingsPage(host, { settings, local, notify, download }) {
+export function mountSettingsPage(host, { settings, local, notify, download, exportShow, clearRecovery }) {
   host.classList.add('st-page');
   const controls = new Map();
   const toolbar = el('div', 'st-toolbar');
@@ -25,8 +50,9 @@ export function mountSettingsPage(host, { settings, local, notify, download }) {
   search.setAttribute('aria-label', 'Find a setting');
   const nav = el('nav', 'st-nav');
   nav.setAttribute('aria-label', 'Settings sections');
-  const exportBtn = el('button', 'secondary', 'Export settings');
-  const importBtn = el('button', 'secondary', 'Import settings');
+  const exportBtn = el('button', 'secondary', 'Export rig file');
+  const importBtn = el('button', 'secondary', 'Import rig file');
+  exportBtn.title = 'Settings, shortcuts, macros, LFOs, snapshots and every MIDI mapping, for another computer';
   const resetAll = el('button', 'secondary', 'Reset everything');
   for (const b of [exportBtn, importBtn, resetAll]) b.type = 'button';
   const file = el('input');
@@ -195,17 +221,36 @@ export function mountSettingsPage(host, { settings, local, notify, download }) {
       panel.hidden = !any;
     }
   };
-  exportBtn.onclick = () =>
-    download(new Blob([settings.exportJSON()], { type: 'application/json' }), 'Prism Stage settings.json');
+  const readJSON = (key) => {
+    try {
+      return JSON.parse(localStorage.getItem(key) || 'null');
+    } catch {
+      return null;
+    }
+  };
+  // The rig file is the settings file plus the performance panel and MIDI panel stores.
+  exportBtn.onclick = () => {
+    const rig = JSON.parse(settings.exportJSON());
+    rig.performance = readJSON(PERFORMANCE_KEY);
+    rig.midi = readJSON(MIDI_KEY);
+    download(new Blob([JSON.stringify(rig, null, 2)], { type: 'application/json' }), 'Prism Stage rig.json');
+  };
   importBtn.onclick = () => file.click();
   file.onchange = async () => {
     const f = file.files[0];
     file.value = '';
     if (!f) return;
     try {
-      if (f.size > 200000) throw new Error('Settings files are small; this one is too large.');
-      settings.importJSON(await f.text());
-      notify('Settings imported.');
+      if (f.size > 2000000) throw new Error('Rig files are small; this one is too large.');
+      const text = await f.text();
+      settings.importJSON(text);
+      const data = JSON.parse(text);
+      if (data.performance || data.midi) {
+        sessionStorage.setItem(PENDING_RIG_KEY, JSON.stringify({ performance: data.performance, midi: data.midi }));
+        settings.flush();
+        notify('Rig imported. Reloading to apply macros, snapshots and MIDI mappings…');
+        setTimeout(() => location.reload(), 900);
+      } else notify('Settings imported.');
     } catch (e) {
       notify('Could not import settings. ' + e.message);
     }
@@ -215,9 +260,95 @@ export function mountSettingsPage(host, { settings, local, notify, download }) {
     settings.reset();
     notify('All settings restored to defaults.');
   };
+  // ── Storage & backup ────────────────────────────────────────────────────
+  const storagePanel = el('section', 'panel st-section');
+  storagePanel.id = 'settings-storage';
+  const sHead = el('div', 'panel-title');
+  sHead.append(el('h2', null, 'Storage & backup'));
+  storagePanel.append(
+    sHead,
+    el(
+      'p',
+      'st-description',
+      'Your show, drafts and settings live in this browser. Video clips live in its local database. Back them up with a show export, and ask the browser to keep them.',
+    ),
+  );
+  const sList = el('div', 'st-list');
+  const row = (label, help, ...field) => {
+    const r = el('div', 'st-row');
+    r.dataset.search = (label + ' storage backup ' + help).toLowerCase();
+    const text = el('div', 'st-text');
+    text.append(el('span', 'st-label', label));
+    if (help) text.append(el('small', null, help));
+    const f = el('div', 'st-field');
+    f.append(...field);
+    r.append(text, f);
+    sList.append(r);
+    return r;
+  };
+  const persistOut = el('output');
+  const persistBtn = el('button', 'secondary', 'Keep my data');
+  persistBtn.type = 'button';
+  persistBtn.id = 'storage-persist';
+  persistBtn.onclick = async () => {
+    const ok = await requestPersistence();
+    notify(ok ? 'The browser will keep Prism Stage data when disk space runs low.' : 'The browser did not agree yet. It may grant this after you use the studio more, or allow it in site settings.');
+    refreshStorage();
+  };
+  row('Protected from clean-up', 'Without this, the browser may delete stored clips and autosaves when the disk is nearly full.', persistOut, persistBtn);
+  const localMeter = el('meter');
+  Object.assign(localMeter, { min: 0, max: 1, low: 0.6, high: 0.85, optimum: 0.2 });
+  localMeter.id = 'storage-local-meter';
+  const localOut = el('output');
+  row('Show and settings space', 'Browsers allow about 5 million characters for the autosave, recovery copies, drafts and settings together.', localMeter, localOut);
+  const breakdown = el('ul', 'st-storage-list');
+  const breakdownRow = row('What is using it', '', breakdown);
+  const dbOut = el('output');
+  row('Video clips and large copies', 'Space used by this site in the browser database, out of what the browser allows.', dbOut);
+  const exportMedia = el('button', 'secondary', 'Export show with media');
+  exportMedia.type = 'button';
+  exportMedia.id = 'export-show-media';
+  exportMedia.onclick = () => exportShow?.();
+  row('Back up this show', 'Saves one .zip with the show and every video clip it uses. Open it with Open show on any computer.', exportMedia);
+  const clearRec = el('button', 'secondary', 'Delete recovery copy');
+  clearRec.type = 'button';
+  clearRec.id = 'clear-recovery';
+  clearRec.onclick = () => {
+    if (!confirm('Delete the previous-show recovery copy? The current show is not affected.')) return;
+    clearRecovery?.();
+    refreshStorage();
+    notify('Recovery copy deleted.');
+  };
+  row('Free space', 'Removes the "Restore previous" copy of an earlier show.', clearRec);
+  storagePanel.append(sList);
+  body.append(storagePanel);
+  const sLink = el('a', null, 'Storage & backup');
+  sLink.href = '#settings';
+  sLink.onclick = (e) => {
+    e.preventDefault();
+    storagePanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  nav.append(sLink);
+  async function refreshStorage() {
+    const usage = localUsage();
+    const share = usage.total / usage.limit;
+    localMeter.value = Math.min(1, share);
+    localOut.textContent = Math.round(share * 100) + '% used';
+    breakdown.replaceChildren(
+      ...usage.rows.map((r) => el('li', null, r.label + ' · ' + Math.max(1, Math.round(r.chars / 1000)).toLocaleString() + 'k characters')),
+    );
+    breakdownRow.hidden = !usage.rows.length;
+    const st = await storageStatus();
+    persistOut.textContent = st.persisted === true ? 'Protected' : st.persisted === false ? 'Not protected' : 'Unknown';
+    persistBtn.hidden = st.persisted === true;
+    dbOut.textContent = formatBytes(st.usage) + (st.quota ? ' of ' + formatBytes(st.quota) : '');
+  }
+  refreshStorage();
+
   return {
     visit() {
       fillDisplays();
+      refreshStorage();
     },
   };
 }

@@ -112,6 +112,10 @@ export const SECTIONS = [
       { key: 'playback.fadeBlackSeconds', label: 'Fade to black time', type: 'number', unit: 's', min: 0, max: 30, step: 0.1, default: 2 },
       { key: 'playback.speedStep', label: 'Speed key step', type: 'number', unit: '×', min: 0.01, max: 1, step: 0.01, default: 0.1 },
       { key: 'playback.dimStep', label: 'Dimmer key step', type: 'number', unit: '%', min: 1, max: 50, step: 1, default: 10 },
+      { key: 'playback.prewarm', label: 'Load the next cue early', type: 'bool', default: true,
+        help: 'While a cue holds, prepare the next one so Go starts without a stall. Uses a little more graphics memory.' },
+      { key: 'playback.keepRendering', label: 'Keep rendering when this window is hidden', type: 'bool', default: true,
+        help: 'Projector windows, recordings and network outputs keep moving when the studio is minimised or covered.' },
     ],
   },
   {
@@ -215,6 +219,8 @@ export const SECTIONS = [
       { key: 'tempo.source', label: 'Tempo source', type: 'select', default: 'tap',
         options: [['tap', 'Tap or typed tempo'], ['midi', 'MIDI clock from the selected MIDI input']],
         help: 'MIDI clock follows a DJ app, drum machine or DAW that sends clock to the MIDI input chosen under MIDI controls.' },
+      { key: 'tempo.detect', label: 'Follow the audio tempo automatically', type: 'bool', default: false,
+        help: 'Listens to the audio input for kicks and sets the tempo and beat. Tapping a tempo turns this off.' },
       { key: 'tempo.beatsPerBar', label: 'Beats per bar', type: 'number', min: 2, max: 12, step: 1, default: 4 },
       { key: 'tempo.autopilot', label: 'Autopilot changes scenes on the beat', type: 'bool', default: false },
       { key: 'tempo.beats', label: 'Change every', type: 'select', default: '32',
@@ -234,7 +240,8 @@ export const SECTIONS = [
     description:
       'The flash limiter is on by default. It caps the strobe and softens any sudden full-picture brightness swings so the output stays at or under the chosen number of flashes per second, following photosensitive-epilepsy guidance (three per second). It is an aid, not a guarantee: check content before showing it to an audience.',
     items: [
-      { key: 'safety.limiter', label: 'Flash limiter', type: 'bool', default: true },
+      { key: 'safety.limiter', label: 'Flash limiter', type: 'bool', default: true,
+        help: 'Softens rapid full-screen brightness flashes. It measures overall brightness, so it reduces risk but cannot guarantee safety: small flashing areas and saturated red flashes can still get through.' },
       { key: 'safety.maxFlashes', label: 'Maximum flashes per second', type: 'number', unit: '/s', min: 1, max: 3, step: 1, default: 3 },
       { key: 'safety.threshold', label: 'Brightness change counted as a flash', type: 'range', min: 0.05, max: 0.5, step: 0.01, default: 0.1, unit: '%' },
       { key: 'strobe.mode', label: 'Strobe style', type: 'select', default: 'white',
@@ -266,6 +273,8 @@ export const SECTIONS = [
       { key: 'startup.page', label: 'Open on', type: 'select', options: pages, default: 'remember' },
       { key: 'startup.paused', label: 'Start paused', type: 'bool', default: false },
       { key: 'startup.blackout', label: 'Start in blackout', type: 'bool', default: false },
+      { key: 'startup.resume', label: 'Resume the show after a crash', type: 'bool', default: true,
+        help: 'If the studio closes unexpectedly mid-show, reopening it goes back to the same cue, time, play and blackout state.' },
       { key: 'startup.lastPage', label: 'Last page', type: 'hidden', default: 'stage' },
     ],
   },
@@ -320,6 +329,8 @@ export const SECTIONS = [
       'Click a shortcut and press the new key. Shortcuts are ignored while you type in a field. Backspace clears a shortcut.',
     items: [
       { key: 'keys.enabled', label: 'Enable keyboard shortcuts', type: 'bool', default: true },
+      { key: 'midi.feedback', label: 'Light controller pads', type: 'bool', default: true,
+        help: 'Pads mapped with Learn to buttons and switches light up while they are on (for controllers that accept it).' },
       { key: 'keys.cueNumbers', label: 'Number keys 1 to 9 take that cue', type: 'bool', default: true },
       ...ACTIONS.map(([id, label, key]) => ({ key: 'keys.' + id, label, type: 'key', default: key })),
     ],
@@ -539,4 +550,13 @@ export function tapTempo(taps, now) {
   const avg = gaps.reduce((a, b) => a + b, 0) / gaps.length;
   const bpm = Math.round((60000 / avg) * 10) / 10;
   return { taps: recent, bpm: bpm >= 20 && bpm <= 300 ? bpm : null };
+}
+
+// Keyboard focus rules shared by shortcuts and Learn.
+export const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+// True for fields where keys type text or choose options, so shortcuts stay out of the way.
+export function typingTarget(t) {
+  if (t?.closest?.('textarea,select,[contenteditable]:not([contenteditable="false"])')) return true;
+  const input = t?.closest?.('input');
+  return !!input && !['range', 'checkbox', 'radio', 'button', 'color', 'file', 'submit', 'reset'].includes(input.type);
 }

@@ -58,3 +58,24 @@ else {
   note.textContent = 'Open this output from Projection in Prism Stage.';
   full.hidden = true;
 }
+
+// Stall notice: the studio paints this window every frame. If that stops (the
+// studio tab closed, crashed, or was paused by the browser), say so on screen
+// instead of silently holding the last image.
+const stall = document.createElement('div');
+stall.id = 'output-stall';
+stall.setAttribute('role', 'status');
+stall.hidden = true;
+stall.style.cssText =
+  'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:10px 16px;border-radius:8px;' +
+  'background:rgba(20,20,20,.88);color:#f3d7ae;font:14px/1.4 system-ui,sans-serif;max-width:80vw;text-align:center;z-index:5';
+document.body.append(stall);
+setInterval(() => {
+  if (!window.opener && !window.prismFrameAt) return;
+  let message = '';
+  if (!window.opener || window.opener.closed) message = 'The Prism Stage studio window was closed. This output is holding its last frame.';
+  else if (window.prismFrameAt && Date.now() - window.prismFrameAt > 3000)
+    message = 'The studio stopped sending frames. Bring the Prism Stage studio window back to resume.';
+  stall.textContent = message;
+  stall.hidden = !message;
+}, 1000);

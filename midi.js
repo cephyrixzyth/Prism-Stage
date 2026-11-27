@@ -1,6 +1,7 @@
 // MIDI input is local to this operator. No port is requested while this module
 // loads or while the panel mounts. Device IDs scope each set of mappings.
 import { createQuarterFrameDecoder } from './show-clock.js';
+import { claimedElsewhere, claimMidi, midiSource, registerMidiOwner } from './midi-claims.js';
 const STORE_KEY = 'prism-stage.midi.v1';
 const TARGETS = Object.freeze({
   intensity: 'Intensity',
@@ -114,6 +115,10 @@ export function createMidiRouter(actions, onBinding = () => {}) {
       if (target !== null && !has(TARGETS, target)) throw Error('Unknown MIDI target.');
       learning = target;
     },
+    /** The target mapped to a Learn-style source ('cc:1:7'), or ''. */
+    targetFor(source) {
+      return Object.keys(map).find((t) => midiSource(map[t]) === source) || '';
+    },
     clear(target) {
       if (!has(TARGETS, target)) return;
       delete map[target];
@@ -143,9 +148,12 @@ export function createMidiRouter(actions, onBinding = () => {}) {
         const previous = Object.keys(map).find((t) => stamp(map[t]) === key);
         if (previous) delete map[previous];
         map[target] = { kind: m.kind, channel: m.channel, address: m.address };
-        onBinding(structuredClone(map), target, previous === target ? null : previous);
+        const elsewhere = claimMidi(midiSource(m), 'panel');
+        onBinding(structuredClone(map), target, previous === target ? null : previous, elsewhere);
         return;
       }
+      // A Learn mapping on the Performance panel takes precedence over this panel.
+      if (claimedElsewhere(midiSource(m), 'panel')) return;
       for (const target of Object.keys(map))
         if (stamp(map[target]) === key) {
           if (MACROS.has(target)) actions.setControl?.(target, m.value / 127);
@@ -372,7 +380,7 @@ export function mountMidi(host, actions = {}) {
     if (name) entry.name = String(name).slice(0, 160);
     return entry;
   }
-  const router = createMidiRouter(actions, (map, target, oldTarget) => {
+  const router = createMidiRouter(actions, (map, target, oldTarget, elsewhere = []) => {
     const current = known();
     if (!current) return;
     current.mappings = map;
@@ -383,12 +391,22 @@ export function mountMidi(host, actions = {}) {
         ' learned ' +
         bindingName(map[target]) +
         '.' +
-        (oldTarget ? ' Removed from ' + TARGETS[oldTarget] + '.' : '');
+        (oldTarget ? ' Removed from ' + TARGETS[oldTarget] + '.' : '') +
+        (elsewhere.length ? ' Removed its Learn mapping to ' + elsewhere.join(', ') + '.' : '');
       actions.notify?.(tip);
     }
     paint();
   });
   router.use(known()?.mappings);
+  const releaseOwner = registerMidiOwner('panel', {
+    has: (source) => !!router.targetFor(source),
+    forget(source) {
+      const target = router.targetFor(source);
+      if (!target) return '';
+      router.clear(target);
+      return TARGETS[target] + ' (MIDI panel)';
+    },
+  });
   const timecode = createQuarterFrameDecoder();
   const connection = createMidiConnection({
     initialId: settings.selected,
@@ -522,6 +540,7 @@ export function mountMidi(host, actions = {}) {
   return {
     dispose() {
       disposed = true;
+      releaseOwner();
       connection.dispose();
       details.remove();
     },
