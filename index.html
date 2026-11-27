@@ -157,9 +157,13 @@
                 <select id="audio-source">
                   <option value="pulse">Internal pulse</option>
                   <option value="mic">Microphone / line in</option>
+                  <option value="system">Tab or system audio…</option>
                   <option value="track">Local audio file…</option>
                   <option value="off">Silent</option>
                 </select>
+                <label id="audio-device-row" class="audio-device" hidden
+                  ><span>Input device</span><select id="audio-device"></select
+                ></label>
                 <div id="track-tools" hidden>
                   <audio id="audio-player" controls></audio
                   ><button class="text-button" id="replace-track">Choose another file</button>
@@ -281,6 +285,7 @@
                 </select></label
               ><span id="cue-status" role="status"></span>
             </div>
+            <p id="cue-note" class="cue-note" hidden></p>
             <details class="cue-show-clock">
               <summary>Show clock</summary>
               <div class="cue-settings">

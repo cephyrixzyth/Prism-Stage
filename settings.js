@@ -130,6 +130,27 @@ export const SECTIONS = [
       { key: 'audio.treble', label: 'Treble weight', type: 'range', min: 0, max: 3, step: 0.05, default: 1, unit: '×' },
       { key: 'audio.smoothing', label: 'Smoothing', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0, unit: '%',
         help: 'Higher values make the picture follow the music more gently.' },
+      { key: 'audio.attack', label: 'Attack (rise)', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0, unit: '%',
+        help: 'Slows how fast bands rise. 0 reacts instantly.' },
+      { key: 'audio.release', label: 'Release (fall)', type: 'range', min: 0, max: 0.98, step: 0.01, default: 0, unit: '%',
+        help: 'Slows how fast bands fall back, for a longer glow after each hit.' },
+      { key: 'audio.hitSensitivity', label: 'Hit detection threshold', type: 'range', min: 1.1, max: 3, step: 0.05, default: 1.5, unit: '×',
+        help: 'How far above the recent average a sound must jump to count as a hit. Lower catches more hits.' },
+    ],
+  },
+  {
+    id: 'analysis',
+    title: 'Audio analysis',
+    description:
+      'How the input is split into bass, mid and treble. The defaults match earlier versions. A larger FFT resolves low notes better but reacts a little later.',
+    items: [
+      { key: 'audio.fftSize', label: 'FFT size', type: 'select', default: '1024',
+        options: [['512', '512 (fastest)'], ['1024', '1024'], ['2048', '2048'], ['4096', '4096'], ['8192', '8192 (most detail)']] },
+      { key: 'audio.analyserSmoothing', label: 'Analyser smoothing', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0.68, unit: '%' },
+      { key: 'audio.lowCut', label: 'Bass / mid crossover', type: 'number', unit: 'Hz', min: 40, max: 1000, step: 5, default: 250 },
+      { key: 'audio.highCut', label: 'Mid / treble crossover', type: 'number', unit: 'Hz', min: 500, max: 8000, step: 50, default: 2500 },
+      { key: 'audio.topCut', label: 'Treble upper limit', type: 'number', unit: 'Hz', min: 4000, max: 20000, step: 100, default: 12000 },
+      { key: 'audio.device', label: 'Microphone or line input', type: 'hidden', default: '' },
     ],
   },
   {
@@ -139,6 +160,10 @@ export const SECTIONS = [
       'Tap the tempo on the Live stage (or with the tap key) and let the studio change scenes on the beat. Useful when one person runs music and visuals.',
     items: [
       { key: 'tempo.bpm', label: 'Tempo', type: 'number', unit: 'BPM', min: 20, max: 300, step: 0.1, default: 120 },
+      { key: 'tempo.source', label: 'Tempo source', type: 'select', default: 'tap',
+        options: [['tap', 'Tap or typed tempo'], ['midi', 'MIDI clock from the selected MIDI input']],
+        help: 'MIDI clock follows a DJ app, drum machine or DAW that sends clock to the MIDI input chosen under MIDI controls.' },
+      { key: 'tempo.beatsPerBar', label: 'Beats per bar', type: 'number', min: 2, max: 12, step: 1, default: 4 },
       { key: 'tempo.autopilot', label: 'Autopilot changes scenes on the beat', type: 'bool', default: false },
       { key: 'tempo.beats', label: 'Change every', type: 'select', default: '32',
         options: [['4', '4 beats (1 bar)'], ['8', '8 beats (2 bars)'], ['16', '16 beats (4 bars)'], ['32', '32 beats (8 bars)'], ['64', '64 beats (16 bars)']] },
@@ -398,9 +423,11 @@ export function createAudioShaper() {
   return function shapeAudio(signal, v, t) {
     const gain = v['audio.gain'],
       gate = v['audio.gate'],
-      smooth = v['audio.smoothing'];
+      smooth = v['audio.smoothing'],
+      rise = Math.max(smooth, v['audio.attack'] || 0),
+      fall = Math.max(smooth, v['audio.release'] || 0);
     const weight = { bass: v['audio.bass'], mid: v['audio.mid'], treble: v['audio.treble'], level: 1 };
-    if (gain === 1 && !gate && !smooth && weight.bass === 1 && weight.mid === 1 && weight.treble === 1) {
+    if (gain === 1 && !gate && !rise && !fall && weight.bass === 1 && weight.mid === 1 && weight.treble === 1) {
       lastT = NaN;
       return signal;
     }
@@ -411,7 +438,8 @@ export function createAudioShaper() {
         const x = signal[band];
         const g = x <= gate ? 0 : gate ? (x - gate) / (1 - gate) : x;
         const target = Math.min(1, Math.max(0, g * gain * weight[band]));
-        held[band] = smooth ? held[band] * smooth + target * (1 - smooth) : target;
+        const k = target > held[band] ? rise : fall;
+        held[band] = k ? held[band] * k + target * (1 - k) : target;
         shaped[band] = held[band];
       }
       signal[band] = shaped[band];

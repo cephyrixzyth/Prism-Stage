@@ -28,6 +28,10 @@ import { createLocalStage } from './local-stage.js';
 import { mountSettingsPage } from './settings-page.js';
 import { createPerformance } from './performance.js';
 import { createTabPresence } from './tab-presence.js';
+import { mountAudioControls } from './audio-controls.js';
+import { createMidiClock } from './tempo-clock.js';
+import { cueFade, createTakeScheduler, quantizeDelay, shouldAdvance } from './cue-timing.js';
+import { cueOptionsEditor } from './cue-options.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -67,7 +71,31 @@ const signal = createInput($('audio-player'), () => {
 // Sensitivity, gate and band weights from Settings apply to every consumer of the input.
 const rawSample = signal.sample,
   shapeAudio = createAudioShaper();
-signal.sample = (t) => shapeAudio(rawSample(t), perf ? perf.values() : settings.values(), t);
+signal.sample = (t) => {
+  const shaped = shapeAudio(rawSample(t), perf ? perf.values() : settings.values(), t);
+  // Tempo position for scenes and shaders (prismBeat): beat and bar phase, BPM.
+  if (local) {
+    const b = local.beatInfo();
+    shaped.bpm = b.bpm;
+    shaped.beat = b.beats;
+    shaped.beatPhase = b.beatPhase;
+    shaped.bar = b.bar;
+    shaped.barPhase = b.barPhase;
+  }
+  return shaped;
+};
+const midiClock = createMidiClock();
+let midiTempoAt = 0;
+// MIDI clock in: follow tempo and beat position when Settings › Tempo source is MIDI clock.
+function receiveMidiRealtime(status, now) {
+  const r = midiClock.receive(status, now);
+  if (!r || r.type !== 'pulse' || settings.get('tempo.source') !== 'midi' || !local) return;
+  if (r.bpm && Math.abs(r.bpm - settings.get('tempo.bpm')) >= 0.1 && now - midiTempoAt > 500) {
+    midiTempoAt = now;
+    settings.set('tempo.bpm', r.bpm);
+  }
+  if (r.downbeat) local.syncBeat(now, r.beat);
+}
 const catalog = () => [...PRESETS, ...state.assets];
 let factoryScenes = new Map();
 const sceneById = (id) => factoryScenes.get(id) || catalog().find((item) => item.id === id);
@@ -88,6 +116,9 @@ let time = 0,
   savedElsewhereNoted = false;
 let projection, remote, editor, workshop, recording, midi, presetBrowser, browserTask, local, settingsPage, perf;
 let modulated = false;
+let audioControls;
+const takes = createTakeScheduler();
+let cueFadeSeconds = 0;
 // Media that finishes loading or seeking while paused needs one more program frame.
 onFrameRequest(() => {
   dirty = true;
@@ -292,9 +323,9 @@ function create(scene, size, c) {
     throw e;
   }
 }
-function selectScene(scene, controls = DEFAULTS, fade = state.fade) {
+function selectScene(scene, controls = DEFAULTS, fade = state.fade, style) {
   const deck = create(scene, state.resolution, controls);
-  mixer.take(deck, state.playing ? fade : 0);
+  mixer.take(deck, state.playing ? fade : 0, style);
   if (scene.factory) factoryScenes.set(scene.id, scene);
   state.scene = scene.id;
   keepUsedFactoryScenes();
@@ -310,6 +341,7 @@ function selectScene(scene, controls = DEFAULTS, fade = state.fade) {
   changed();
 }
 function stopSequence() {
+  takes.cancel();
   showClock.disarm();
   cueIndex = -1;
   cueElapsed = 0;
@@ -321,15 +353,29 @@ function takeCue(index, fade = state.fade, navigation = startNavigation(index), 
   if (!fromClock) showClock.disarm();
   const cue = state.cues[index],
     scene = sceneById(cue.scene);
-  selectScene(scene, cue.controls, fade);
+  takes.cancel();
+  fade = cueFade(cue, fade, state.fade);
+  selectScene(scene, cue.controls, fade, cue);
   cueNavigation = navigation;
   cueIndex = index;
   cueElapsed = 0;
+  cueFadeSeconds = state.playing ? fade : 0;
   syncSequence();
 }
-function stepCue(direction, fade = state.fade) {
+// Manual Go waits for the next beat or bar when Settings › Cues quantises Go;
+// a cue's pre-wait delays its take however it was triggered.
+function stepCue(direction, fade = state.fade, { manual = false } = {}) {
   const next = nextNavigation(cueNavigation, state.cues.length, state.cueOrder, direction);
-  if (next) takeCue(next.current, fade, next);
+  if (!next) return;
+  const cue = state.cues[next.current];
+  const quantize = manual && direction > 0 ? settings.get('cues.quantize') : 'off';
+  const delay =
+    (direction > 0 ? (cue.preWait || 0) * 1000 : 0) +
+    quantizeDelay(local?.beatInfo(), quantize, settings.get('tempo.beatsPerBar'));
+  if (delay > 1) {
+    takes.schedule(() => takeCue(next.current, fade, next), delay, 'Cue ' + (next.current + 1));
+    updateCountdown();
+  } else takeCue(next.current, fade, next);
 }
 function syncSequence() {
   $('sequence').innerHTML =
@@ -356,7 +402,20 @@ function updateCountdown() {
       Math.max(0, Math.ceil(cue.seconds - cueElapsed)) +
       (showClock.following ? ' s remaining · timecode' : cueHeld ? ' s remaining · held' : ' s remaining')
     : '';
-  if ($('cue-status').textContent !== status) $('cue-status').textContent = status;
+  const waiting = takes.status();
+  const full = waiting
+    ? (status ? status + ' · ' : '') + waiting
+    : cue?.advance === 'manual'
+      ? status.replace(/\d+ s remaining( · held)?/, 'waiting for Go')
+      : cue?.advance === 'follow'
+        ? status.replace(/\d+ s remaining/, 'auto-follow')
+        : status;
+  if ($('cue-status').textContent !== full) $('cue-status').textContent = full;
+  const note = cue?.notes || '';
+  if ($('cue-note').textContent !== note) {
+    $('cue-note').textContent = note;
+    $('cue-note').hidden = !note;
+  }
 }
 function node(tag, cls, txt) {
   const el = document.createElement(tag);
@@ -446,11 +505,19 @@ function renderCues() {
     });
     up.disabled = i === 0;
     down.disabled = i === state.cues.length - 1;
+    const options = cueOptionsEditor(c, i, {
+      showFade: () => state.fade,
+      onChange: () => {
+        changed();
+        updateCountdown();
+      },
+    });
     row.append(
       node('span', null, String(i + 1).padStart(2, '0')),
       play,
       identity,
       hold,
+      options.button,
       capture,
       up,
       down,
@@ -461,6 +528,7 @@ function renderCues() {
         renderCues();
         changed();
       }),
+      options.panel,
     );
     return row;
   });
@@ -636,7 +704,7 @@ function setControl(name, value) {
 function cueAction(direction, fade) {
   if (!state.cues.length) return notify('Add cues in the Cue list first.');
   if (!state.playing) togglePlay();
-  stepCue(direction, fade);
+  stepCue(direction, fade, { manual: true });
 }
 // Steps through the scene library in gallery order, wrapping at either end.
 function stepScene(direction, fade = state.fade) {
@@ -650,6 +718,7 @@ function stepScene(direction, fade = state.fade) {
 function syncInput() {
   $('audio-source').value = signal.mode;
   $('track-tools').hidden = signal.mode !== 'track';
+  audioControls?.sync();
 }
 async function visitPresetLibrary() {
   try {
@@ -948,7 +1017,7 @@ function bind() {
       if (cueIndex >= 0) stopSequence();
       else if (state.cues.length) {
         if (!state.playing) togglePlay();
-        stepCue(1);
+        stepCue(1, state.fade, { manual: true });
       }
     } catch (e) {
       notify(e.message);
@@ -958,7 +1027,7 @@ function bind() {
     $(id).onclick = () => {
       try {
         if (!state.playing) togglePlay();
-        stepCue(direction, id === 'cue-cut' ? 0 : state.fade);
+        stepCue(direction, id === 'cue-cut' ? 0 : state.fade, { manual: true });
       } catch (e) {
         notify(e.message);
       }
@@ -1027,8 +1096,10 @@ function bind() {
       return;
     }
     try {
-      if (next === 'mic') await signal.useMic();
-      else signal.set(next);
+      if (next === 'mic') await signal.useMic(settings.get('audio.device'));
+      else if (next === 'system') {
+        if (await signal.useSystem()) notify('Listening to shared audio.');
+      } else signal.set(next);
     } catch (e) {
       notify('Audio input: ' + e.message);
     }
@@ -1105,8 +1176,9 @@ function animate(stamp) {
   try {
     if (cueIndex >= 0 && state.playing && !cueHeld && !showClock.following) {
       cueElapsed += dt;
-      if (cueElapsed >= state.cues[cueIndex].seconds) stepCue(1);
+      if (!takes.pending && shouldAdvance(state.cues[cueIndex], cueElapsed, cueFadeSeconds)) stepCue(1);
     }
+    if (state.playing) takes.tick(stamp);
     const a = signal.sample(time);
     if ((state.playing || dirty) && local.shouldRender(stamp)) {
       // Freeze holds the last composite; blackout and the master look still apply to it.
@@ -1178,6 +1250,7 @@ async function start() {
       midi = mountMidi($('performance-midi'), {
         onTimecode: (clock) => showClock.receive(clock),
         onClockPortChange: () => showClock.portChanged(),
+        onRealtime: receiveMidiRealtime,
         setControl,
         nextCue: () => jump(1),
         previousCue: () => jump(-1),
@@ -1258,6 +1331,17 @@ async function start() {
       },
       still: () => $('still').click(),
       record: () => $('record-program').click(),
+    },
+  });
+  audioControls = mountAudioControls({
+    signal,
+    settings,
+    notify,
+    row: $('audio-device-row'),
+    select: $('audio-device'),
+    onChange: () => {
+      syncInput();
+      dirty = true;
     },
   });
   settingsPage = mountSettingsPage($('settings-page'), { settings, local, notify, download });

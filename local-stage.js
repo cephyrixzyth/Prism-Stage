@@ -4,6 +4,7 @@
 import { createMappedOutput } from './projection.js';
 import { icon } from './icons.js';
 import { ACTIONS, eventCode, keyLabel, lookFilter, tapTempo } from './settings.js';
+import { beatInfo } from './tempo-clock.js';
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -694,6 +695,12 @@ export function createLocalStage({
       }
     },
     speed: () => v()['playback.speed'],
+    // Beat position for scenes, shaders and quantised cues.
+    beatInfo: (now = performance.now()) => beatInfo(v()['tempo.bpm'], anchor, now, v()['tempo.beatsPerBar'] || 4),
+    // External clocks (MIDI clock) place beat `beats` at `now` without resetting the count.
+    syncBeat(now, beats) {
+      anchor = now - beats * (60000 / v()['tempo.bpm']);
+    },
     get frozen() {
       return frozen;
     },
