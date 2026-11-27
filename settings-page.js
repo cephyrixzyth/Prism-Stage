@@ -7,6 +7,8 @@ import { localUsage, storageStatus, requestPersistence, formatBytes } from './st
 const MIDI_KEY = 'prism-stage.midi.v1';
 // A rig file being imported waits here across the reload that applies it.
 export const PENDING_RIG_KEY = 'prism-stage.pending-rig';
+// Other per-computer stores that travel in a rig file (light fixtures, projectors).
+export const RIG_STORES = ['prism-stage.dmx-fixtures.v1', 'prism-stage.projectors.v1'];
 
 // Called at startup, before the panels read their stores.
 export function applyPendingRig(session = globalThis.sessionStorage, storage = globalThis.localStorage) {
@@ -21,6 +23,7 @@ export function applyPendingRig(session = globalThis.sessionStorage, storage = g
   try {
     if (rig.performance) storage.setItem(PERFORMANCE_KEY, JSON.stringify(rig.performance));
     if (rig.midi) storage.setItem(MIDI_KEY, JSON.stringify(rig.midi));
+    for (const key of RIG_STORES) if (rig.stores?.[key]) storage.setItem(key, JSON.stringify(rig.stores[key]));
   } catch {
     return false;
   }
@@ -115,6 +118,18 @@ export function mountSettingsPage(host, { settings, local, notify, download, exp
           } else settings.set(item.key, input.valueAsNumber);
         };
         if (item.unit) readout = el('span', 'st-unit', item.unit);
+      } else if (item.type === 'text') {
+        input = el('input');
+        Object.assign(input, { type: 'text', maxLength: item.max || 160, spellcheck: false, autocomplete: 'off' });
+        if (item.placeholder) input.placeholder = item.placeholder;
+        input.onchange = () => {
+          const before = settings.get(item.key);
+          const after = settings.set(item.key, input.value);
+          if (after === before && input.value.trim() !== before) {
+            input.value = before;
+            notify(item.invalid || item.label + ' is not valid.');
+          }
+        };
       } else if (item.type === 'color') {
         input = el('input');
         input.type = 'color';
@@ -233,6 +248,7 @@ export function mountSettingsPage(host, { settings, local, notify, download, exp
     const rig = JSON.parse(settings.exportJSON());
     rig.performance = readJSON(PERFORMANCE_KEY);
     rig.midi = readJSON(MIDI_KEY);
+    rig.stores = Object.fromEntries(RIG_STORES.map((key) => [key, readJSON(key)]).filter(([, v]) => v));
     download(new Blob([JSON.stringify(rig, null, 2)], { type: 'application/json' }), 'Prism Stage rig.json');
   };
   importBtn.onclick = () => file.click();
@@ -245,8 +261,9 @@ export function mountSettingsPage(host, { settings, local, notify, download, exp
       const text = await f.text();
       settings.importJSON(text);
       const data = JSON.parse(text);
-      if (data.performance || data.midi) {
-        sessionStorage.setItem(PENDING_RIG_KEY, JSON.stringify({ performance: data.performance, midi: data.midi }));
+      if (data.performance || data.midi || data.stores) {
+        const stores = data.stores && typeof data.stores === 'object' ? data.stores : undefined;
+        sessionStorage.setItem(PENDING_RIG_KEY, JSON.stringify({ performance: data.performance, midi: data.midi, stores }));
         settings.flush();
         notify('Rig imported. Reloading to apply macros, snapshots and MIDI mappings…');
         setTimeout(() => location.reload(), 900);
@@ -351,4 +368,32 @@ export function mountSettingsPage(host, { settings, local, notify, download, exp
       refreshStorage();
     },
   };
+}
+
+// A hand-built settings panel (lists of fixtures or projectors) with its own nav link.
+export function addSettingsPanel(host, { id, title, description, before }) {
+  const body = host.querySelector('.st-sections'),
+    nav = host.querySelector('.st-nav');
+  const panel = el('section', 'panel st-section');
+  panel.id = 'settings-' + id;
+  const head = el('div', 'panel-title');
+  head.append(el('h2', null, title));
+  panel.append(head);
+  if (description) panel.append(el('p', 'st-description', description));
+  const content = el('div', 'st-custom');
+  panel.append(content);
+  const anchor = before && body.querySelector('#settings-' + before);
+  if (anchor) anchor.after(panel);
+  else body.append(panel);
+  const link = el('a', null, title);
+  link.href = '#settings';
+  link.onclick = (e) => {
+    e.preventDefault();
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const links = [...nav.children];
+  const at = anchor ? links.findIndex((a) => a.textContent === anchor.querySelector('h2')?.textContent) : -1;
+  if (at >= 0) links[at].after(link);
+  else nav.append(link);
+  return { panel, content, head };
 }

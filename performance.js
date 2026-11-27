@@ -1027,6 +1027,28 @@ export function createPerformance({
     get learning() {
       return learning;
     },
+    // Remote control (OSC, REST, phone): the same paths the knobs use.
+    setMacro(i, value) {
+      const m = store.macros[i];
+      if (!m) return false;
+      m.value = Math.min(1, Math.max(0, value));
+      applyMacro(m);
+      syncMacro(i);
+      save();
+      return true;
+    },
+    applyTarget(target, value) {
+      const t = TARGET.get(target);
+      if (!t) return false;
+      const x = Math.min(t.max, Math.max(t.min, value));
+      if (target.startsWith('control.')) setControl(target.slice(8), x);
+      else if (target === 'perf.crossfader') setCrossfader(x);
+      else settings.set(target, x);
+      return true;
+    },
+    macros: () => store.macros.map((m) => ({ name: m.name, value: m.value })),
+    crossfader: () => store.crossfader,
+    strobing: () => strobeOn,
     dispose() {
       flush();
       disposeB();

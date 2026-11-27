@@ -1,0 +1,793 @@
+"""Control bridge for Prism Stage. Standard library only.
+
+The studio page stays in charge of the show. This module relays:
+  * commands from OSC, the REST API and the phone remote to the studio,
+  * the studio's state to OSC listeners and the phone remote,
+  * DMX frames from the studio to Art-Net or sACN lights,
+  * PJ-Link commands from the studio to projectors.
+
+Only the studio page on this computer (loopback, same origin) may change the
+configuration, send lights or talk to projectors. The phone remote is off until
+the operator turns it on, listens on its own port and needs the PIN.
+"""
+import collections
+import hashlib
+import hmac
+import http.server
+import ipaddress
+import json
+import pathlib
+import secrets
+import socket
+import struct
+import threading
+import time
+import urllib.parse
+import uuid
+
+ROOT = pathlib.Path(__file__).resolve().parent
+MAX_BODY = 1 << 20
+REMOTE_FILES = {
+    "control.html": "text/html; charset=utf-8",
+    "control.js": "text/javascript",
+    "control.css": "text/css",
+    "mark.svg": "image/svg+xml",
+}
+TARGET_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+
+
+# ── Commands ────────────────────────────────────────────────────────────────
+
+def clean_command(cmd):
+    """Return a validated command dict, or None. The studio validates again."""
+    if not isinstance(cmd, dict):
+        return None
+    kind = cmd.get("type")
+    def ident(x, n=48):
+        return isinstance(x, str) and 0 < len(x) <= n and set(x) <= TARGET_CHARS
+    def number(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) < 1e9
+    if kind == "action" and ident(cmd.get("id")):
+        return {"type": "action", "id": cmd["id"]}
+    if kind == "set" and ident(cmd.get("target")) and number(cmd.get("value")):
+        return {"type": "set", "target": cmd["target"], "value": float(cmd["value"]),
+                "normalized": bool(cmd.get("normalized", True))}
+    if kind == "macro" and isinstance(cmd.get("index"), int) and number(cmd.get("value")):
+        return {"type": "macro", "index": cmd["index"], "value": float(cmd["value"])}
+    if kind == "cue" and isinstance(cmd.get("index"), int) and 0 <= cmd["index"] < 10000:
+        return {"type": "cue", "index": cmd["index"]}
+    if kind == "scene" and isinstance(cmd.get("id"), str) and 0 < len(cmd["id"]) <= 200:
+        return {"type": "scene", "id": cmd["id"]}
+    if kind == "text" and isinstance(cmd.get("text"), str) and len(cmd["text"]) <= 400:
+        return {"type": "text", "text": cmd["text"]}
+    return None
+
+
+# ── OSC ─────────────────────────────────────────────────────────────────────
+
+def _osc_string(data, i):
+    end = data.index(b"\0", i)
+    s = data[i:end].decode("utf-8", "replace")
+    return s, (end + 4) & ~3
+
+
+def osc_parse(data):
+    """Yield (address, args) for a packet, including messages inside bundles."""
+    if data.startswith(b"#bundle\0"):
+        i = 16
+        while i + 4 <= len(data):
+            (size,) = struct.unpack(">i", data[i:i + 4])
+            i += 4
+            if size <= 0 or i + size > len(data):
+                return
+            yield from osc_parse(data[i:i + size])
+            i += size
+        return
+    if not data.startswith(b"/"):
+        return
+    address, i = _osc_string(data, 0)
+    args = []
+    if i < len(data) and data[i:i + 1] == b",":
+        tags, i = _osc_string(data, i)
+        for tag in tags[1:]:
+            if tag == "i":
+                args.append(struct.unpack(">i", data[i:i + 4])[0]); i += 4
+            elif tag == "f":
+                args.append(struct.unpack(">f", data[i:i + 4])[0]); i += 4
+            elif tag == "d":
+                args.append(struct.unpack(">d", data[i:i + 8])[0]); i += 8
+            elif tag == "h":
+                args.append(struct.unpack(">q", data[i:i + 8])[0]); i += 8
+            elif tag == "s":
+                s, i = _osc_string(data, i); args.append(s)
+            elif tag == "b":
+                (n,) = struct.unpack(">i", data[i:i + 4]); i = (i + 4 + n + 3) & ~3
+            elif tag == "T":
+                args.append(1)
+            elif tag == "F":
+                args.append(0)
+            elif tag in "NI":
+                pass
+            else:
+                break
+    yield address, args
+
+
+def _pad(b):
+    return b + b"\0" * (4 - len(b) % 4)
+
+
+def osc_message(address, *args):
+    tags, body = ",", b""
+    for a in args:
+        if isinstance(a, bool) or isinstance(a, int):
+            tags += "i"; body += struct.pack(">i", int(a))
+        elif isinstance(a, float):
+            tags += "f"; body += struct.pack(">f", a)
+        else:
+            tags += "s"; body += _pad(str(a).encode("utf-8"))
+    return _pad(address.encode("utf-8")) + _pad(tags.encode()) + body
+
+
+def osc_to_command(address, args):
+    """Map an OSC address to a studio command. Buttons fire on values above 0.5."""
+    parts = [p for p in address.split("/") if p]
+    if not parts or parts[0] != "prism":
+        return None
+    parts = parts[1:]
+    first = args[0] if args else None
+    num = first if isinstance(first, (int, float)) else None
+    pressed = num is None or num > 0.5
+    simple = {"go": "nextCue", "back": "prevCue", "cut": "cutCue", "tap": "tap",
+              "blackout": "blackout", "play": "togglePlay", "freeze": "freeze",
+              "strobe": "strobe", "autopilot": "autopilot", "fade": "fadeBlack"}
+    if len(parts) == 1 and parts[0] in simple:
+        return clean_command({"type": "action", "id": simple[parts[0]]}) if pressed else None
+    if len(parts) == 2 and parts[0] == "action":
+        return clean_command({"type": "action", "id": parts[1]}) if pressed else None
+    if len(parts) == 2 and parts[0] == "scene" and parts[1] in ("next", "prev", "random"):
+        ids = {"next": "nextScene", "prev": "prevScene", "random": "randomScene"}
+        return clean_command({"type": "action", "id": ids[parts[1]]}) if pressed else None
+    if parts[:1] == ["cue"]:
+        if len(parts) == 2 and parts[1].isdigit():
+            return clean_command({"type": "cue", "index": int(parts[1]) - 1}) if pressed else None
+        if len(parts) == 1 and num is not None and num >= 1:
+            return clean_command({"type": "cue", "index": int(num) - 1})
+        return None
+    if len(parts) == 2 and parts[0] == "macro" and parts[1].isdigit() and num is not None:
+        return clean_command({"type": "macro", "index": int(parts[1]) - 1, "value": float(num)})
+    if len(parts) == 2 and parts[0] == "set" and num is not None:
+        return clean_command({"type": "set", "target": parts[1], "value": float(num), "normalized": True})
+    if len(parts) == 2 and parts[0] == "raw" and num is not None:
+        return clean_command({"type": "set", "target": parts[1], "value": float(num), "normalized": False})
+    if len(parts) == 1 and parts[0] == "text" and isinstance(first, str):
+        return clean_command({"type": "text", "text": first})
+    return None
+
+
+def state_messages(state, previous):
+    """OSC feedback for every value that changed since the last state."""
+    out = []
+    def changed(key):
+        return state.get(key) != previous.get(key)
+    for key, kind in (("scene", str), ("cue", str), ("bpm", float), ("dimmer", float),
+                      ("crossfader", float), ("speed", float)):
+        if key in state and changed(key) and isinstance(state[key], (str, int, float)):
+            out.append(osc_message("/prism/" + key, kind(state[key])))
+    for key in ("playing", "blackout", "autopilot", "strobe", "frozen"):
+        if key in state and changed(key):
+            out.append(osc_message("/prism/" + key, 1 if state[key] else 0))
+    macros = state.get("macros") or []
+    old = previous.get("macros") or []
+    for i, m in enumerate(macros[:16]):
+        value = m.get("value") if isinstance(m, dict) else None
+        if isinstance(value, (int, float)) and (i >= len(old) or not isinstance(old[i], dict) or old[i].get("value") != value):
+            out.append(osc_message("/prism/macro/%d" % (i + 1), float(value)))
+    return out
+
+
+# ── DMX ─────────────────────────────────────────────────────────────────────
+
+ARTNET_PORT = 6454
+SACN_PORT = 5568
+SACN_CID = uuid.uuid4().bytes
+
+
+def artnet_packet(universe, data, sequence=0):
+    data = bytes(data[:512])
+    if len(data) % 2:
+        data += b"\0"
+    if len(data) < 2:
+        data = data.ljust(2, b"\0")
+    return (b"Art-Net\0" + struct.pack("<H", 0x5000) + struct.pack(">H", 14)
+            + bytes([sequence & 0xFF, 0]) + struct.pack("<H", universe & 0x7FFF)
+            + struct.pack(">H", len(data)) + data)
+
+
+def sacn_packet(universe, data, sequence=0, source="Prism Stage", priority=100):
+    data = bytes(data[:512])
+    slots = 1 + len(data)
+    dmp_len = 10 + slots
+    framing_len = 77 + dmp_len
+    root_len = 22 + framing_len
+    flags = lambda n: struct.pack(">H", 0x7000 | n)
+    root = (struct.pack(">HH", 0x0010, 0x0000) + b"ASC-E1.17\0\0\0"
+            + flags(root_len) + struct.pack(">I", 0x00000004) + SACN_CID)
+    framing = (flags(framing_len) + struct.pack(">I", 0x00000002)
+               + source.encode("utf-8")[:63].ljust(64, b"\0")
+               + bytes([priority]) + struct.pack(">H", 0) + bytes([sequence & 0xFF, 0])
+               + struct.pack(">H", universe))
+    dmp = (flags(dmp_len) + bytes([0x02, 0xA1]) + struct.pack(">HHH", 0x0000, 0x0001, slots)
+           + b"\0" + data)
+    return root + framing + dmp
+
+
+def sacn_multicast(universe):
+    return "239.255.%d.%d" % ((universe >> 8) & 0xFF, universe & 0xFF)
+
+
+def parse_dmx_frame(body):
+    """Studio frames: repeated [universe u16 BE][length u16 BE][data]."""
+    out, i = [], 0
+    while i + 4 <= len(body) and len(out) < 64:
+        universe, length = struct.unpack(">HH", body[i:i + 4])
+        i += 4
+        if length > 512 or i + length > len(body):
+            return None
+        out.append((universe, body[i:i + length]))
+        i += length
+    return out if i == len(body) else None
+
+
+# ── PJ-Link ─────────────────────────────────────────────────────────────────
+
+PJLINK_COMMANDS = {
+    "powerOn": ("POWR", "1"), "powerOff": ("POWR", "0"), "power": ("POWR", "?"),
+    "shutterClose": ("AVMT", "31"), "shutterOpen": ("AVMT", "30"), "shutter": ("AVMT", "?"),
+    "errors": ("ERST", "?"), "name": ("NAME", "?"), "input": ("INPT", "?"), "lamp": ("LAMP", "?"),
+}
+PJLINK_ERRORS = {"ERR1": "Unknown command", "ERR2": "Value out of range", "ERR3": "Projector busy or warming up",
+                 "ERR4": "Projector failure", "ERRA": "Wrong PJ-Link password"}
+
+
+def valid_host(host):
+    if not isinstance(host, str) or not 0 < len(host) <= 253:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return all(c.isalnum() or c in "-." for c in host)
+
+
+def pjlink(host, command, password="", port=4352, timeout=3.0, value=None):
+    """Send one PJ-Link class 1 command. Returns {"ok", "reply", "message"}."""
+    if command == "setInput":
+        if not (isinstance(value, str) and len(value) == 2 and value.isdigit()):
+            return {"ok": False, "message": "Input must be two digits, for example 31 for HDMI 1."}
+        body, param = "INPT", value
+    elif command in PJLINK_COMMANDS:
+        body, param = PJLINK_COMMANDS[command]
+    else:
+        return {"ok": False, "message": "Unknown projector command."}
+    if not valid_host(host) or not isinstance(port, int) or not 1 <= port <= 65535:
+        return {"ok": False, "message": "Enter the projector's IP address or host name."}
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            greeting = _read_line(s)
+            prefix = ""
+            if greeting.startswith("PJLINK 1 "):
+                prefix = hashlib.md5((greeting[9:].strip() + (password or "")).encode()).hexdigest()
+            elif greeting.startswith("PJLINK ERRA"):
+                return {"ok": False, "message": PJLINK_ERRORS["ERRA"]}
+            elif not greeting.startswith("PJLINK 0"):
+                return {"ok": False, "message": "That device did not answer as a PJ-Link projector."}
+            s.sendall((prefix + "%1" + body + " " + param + "\r").encode("ascii"))
+            reply = _read_line(s)
+    except (OSError, UnicodeError) as exc:
+        return {"ok": False, "message": "No answer from %s:%d (%s)." % (host, port, exc.__class__.__name__)}
+    if reply.startswith("PJLINK ERRA"):
+        return {"ok": False, "message": PJLINK_ERRORS["ERRA"]}
+    value_part = reply.split("=", 1)[1] if "=" in reply else reply
+    if value_part in PJLINK_ERRORS:
+        return {"ok": False, "reply": value_part, "message": PJLINK_ERRORS[value_part]}
+    return {"ok": True, "reply": value_part, "message": describe_pjlink(body, param, value_part)}
+
+
+def _read_line(s):
+    buf = b""
+    while not buf.endswith(b"\r") and len(buf) < 512:
+        chunk = s.recv(1)
+        if not chunk:
+            break
+        buf += chunk
+    return buf.decode("ascii", "replace").strip()
+
+
+def describe_pjlink(body, param, reply):
+    if param != "?":
+        return "Done."
+    if body == "POWR":
+        return {"0": "Standby", "1": "On", "2": "Cooling down", "3": "Warming up"}.get(reply, reply)
+    if body == "AVMT":
+        return {"30": "Shutter open", "31": "Shutter closed", "11": "Picture muted", "21": "Sound muted"}.get(reply, reply)
+    if body == "ERST" and len(reply) == 6:
+        names = ("fan", "lamp", "temperature", "cover", "filter", "other")
+        bad = [n + (" warning" if c == "1" else " error") for n, c in zip(names, reply) if c in "12"]
+        return ", ".join(bad) if bad else "No errors"
+    if body == "LAMP":
+        hours = reply.split()[::2]
+        return "Lamp hours: " + ", ".join(hours) if hours else reply
+    return reply
+
+
+# ── Hub ─────────────────────────────────────────────────────────────────────
+
+class Hub:
+    """Shared state between the studio, OSC, DMX and remote listeners."""
+
+    def __init__(self, studio_port):
+        self.studio_port = studio_port
+        self.cond = threading.Condition()
+        self.commands = collections.deque(maxlen=256)
+        self.seq = 0
+        self.state = {}
+        self.state_version = 0
+        self.preview = b""
+        self.preview_version = 0
+        self.studio_seen = 0.0
+        self.studio_streams = 0
+        self.remote_streams = 0
+        self.pin = "%06d" % secrets.randbelow(1000000)
+        self.generated_pin = self.pin
+        self.failures = {}
+        self.osc = {"enabled": False, "port": 9000, "outHost": "", "outPort": 9001, "error": ""}
+        self.remote = {"enabled": False, "port": 4864, "error": "", "addresses": []}
+        self.dmx = {"protocol": "artnet", "host": "", "error": "", "frames": 0}
+        self.osc_sock = None
+        self.osc_thread = None
+        self.out_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.out_sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        self.last_sent_state = {}
+        self.remote_server = None
+        self.dmx_seq = 0
+        self.osc_received = 0
+        self.closed = False
+
+    # Commands flow to the studio's event stream.
+    def push(self, cmd, source):
+        cmd = clean_command(cmd)
+        if cmd is None:
+            return False
+        with self.cond:
+            self.seq += 1
+            self.commands.append((self.seq, dict(cmd, source=source)))
+            self.cond.notify_all()
+        return True
+
+    def set_state(self, state):
+        with self.cond:
+            previous = self.state
+            self.state = state
+            self.state_version += 1
+            self.studio_seen = time.time()
+            self.cond.notify_all()
+        target = self.osc_target()
+        if target:
+            for msg in state_messages(state, self.last_sent_state):
+                try:
+                    self.out_sock.sendto(msg, target)
+                except OSError as exc:
+                    self.osc["error"] = "OSC feedback: " + str(exc)
+            self.last_sent_state = state
+        return previous
+
+    def set_preview(self, data):
+        with self.cond:
+            self.preview = data
+            self.preview_version += 1
+            self.cond.notify_all()
+
+    def osc_target(self):
+        host, port = self.osc.get("outHost"), self.osc.get("outPort")
+        if not self.osc.get("enabled") or not host or not valid_host(host):
+            return None
+        return (host, port)
+
+    # Configuration from the studio.
+    def configure(self, cfg):
+        if not isinstance(cfg, dict):
+            return
+        osc = cfg.get("osc")
+        if isinstance(osc, dict):
+            port = osc.get("port")
+            want = {
+                "enabled": bool(osc.get("enabled")),
+                "port": port if isinstance(port, int) and 1024 <= port <= 65535 else 9000,
+                "outHost": osc.get("outHost") if valid_host(osc.get("outHost") or "x") else "",
+                "outPort": osc.get("outPort") if isinstance(osc.get("outPort"), int) and 1 <= osc.get("outPort") <= 65535 else 9001,
+            }
+            restart = want["enabled"] != self.osc["enabled"] or want["port"] != self.osc["port"]
+            self.osc.update(want)
+            if restart:
+                self.restart_osc()
+        pin = cfg.get("pin")
+        if isinstance(pin, str):
+            self.pin = pin if pin.isdigit() and 4 <= len(pin) <= 12 else self.generated_pin
+        remote = cfg.get("remote")
+        if isinstance(remote, dict):
+            port = remote.get("port")
+            port = port if isinstance(port, int) and 1024 <= port <= 65535 and port != self.studio_port else 4864
+            enabled = bool(remote.get("enabled"))
+            if enabled != self.remote["enabled"] or port != self.remote["port"]:
+                self.remote["port"] = port
+                self.remote["enabled"] = enabled
+                self.restart_remote()
+        dmx = cfg.get("dmx")
+        if isinstance(dmx, dict):
+            self.dmx["protocol"] = "sacn" if dmx.get("protocol") == "sacn" else "artnet"
+            host = dmx.get("host") or ""
+            self.dmx["host"] = host if host == "" or valid_host(host) else ""
+
+    def restart_osc(self):
+        if self.osc_sock:
+            try:
+                self.osc_sock.close()
+            except OSError:
+                pass
+            self.osc_sock = None
+        self.osc["error"] = ""
+        if not self.osc["enabled"] or self.closed:
+            return
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.bind(("0.0.0.0", self.osc["port"]))
+        except OSError as exc:
+            self.osc["error"] = "Cannot listen for OSC on port %d (%s)." % (self.osc["port"], exc.strerror or exc)
+            return
+        self.osc_sock = sock
+        self.osc_thread = threading.Thread(target=self._osc_loop, args=(sock,), daemon=True)
+        self.osc_thread.start()
+
+    def _osc_loop(self, sock):
+        while self.osc_sock is sock:
+            try:
+                data, _ = sock.recvfrom(65535)
+            except OSError:
+                return
+            try:
+                for address, args in osc_parse(data):
+                    cmd = osc_to_command(address, args)
+                    if cmd:
+                        self.osc_received += 1
+                        self.push(cmd, "osc")
+            except (ValueError, struct.error, IndexError):
+                continue
+
+    def restart_remote(self):
+        if self.remote_server:
+            server = self.remote_server
+            self.remote_server = None
+            threading.Thread(target=server.shutdown, daemon=True).start()
+            server.server_close()
+        self.remote["error"] = ""
+        self.remote["addresses"] = []
+        if not self.remote["enabled"] or self.closed:
+            return
+        try:
+            server = RemoteServer(("0.0.0.0", self.remote["port"]), RemoteHandler, self)
+        except OSError as exc:
+            self.remote["error"] = "Cannot open the remote on port %d (%s)." % (self.remote["port"], exc.strerror or exc)
+            return
+        self.remote_server = server
+        self.remote["addresses"] = ["http://%s:%d/" % (ip, self.remote["port"]) for ip in lan_addresses()]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def send_dmx(self, universes):
+        host = self.dmx["host"]
+        proto = self.dmx["protocol"]
+        self.dmx_seq = (self.dmx_seq + 1) % 256
+        if proto == "artnet" and not host:
+            host = "255.255.255.255"
+        try:
+            for universe, data in universes:
+                if proto == "sacn":
+                    if not 1 <= universe <= 63999:
+                        continue
+                    packet = sacn_packet(universe, data, self.dmx_seq or 1)
+                    self.out_sock.sendto(packet, (host or sacn_multicast(universe), SACN_PORT))
+                else:
+                    self.out_sock.sendto(artnet_packet(universe, data, self.dmx_seq or 1), (host, ARTNET_PORT))
+            self.dmx["frames"] += 1
+            self.dmx["error"] = ""
+        except OSError as exc:
+            self.dmx["error"] = "Lights: " + (exc.strerror or str(exc))
+
+    def info(self):
+        return {
+            "bridge": 1,
+            "studioConnected": self.studio_streams > 0,
+            "remoteClients": self.remote_streams,
+            "pin": self.pin,
+            "osc": {k: self.osc[k] for k in ("enabled", "port", "outHost", "outPort", "error")} | {"received": self.osc_received},
+            "remote": dict(self.remote),
+            "dmx": dict(self.dmx),
+        }
+
+    def check_pin(self, ip, pin):
+        now = time.time()
+        fails, until = self.failures.get(ip, (0, 0))
+        if until > now:
+            return False
+        if isinstance(pin, str) and hmac.compare_digest(pin.encode(), self.pin.encode()):
+            self.failures.pop(ip, None)
+            return True
+        fails += 1
+        self.failures[ip] = (0, now + 60) if fails >= 8 else (fails, 0)
+        return False
+
+    def close(self):
+        self.closed = True
+        self.osc["enabled"] = False
+        self.restart_osc()
+        self.remote["enabled"] = False
+        self.restart_remote()
+        with self.cond:
+            self.cond.notify_all()
+
+
+def lan_addresses():
+    found = []
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        found.append(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in found and not ip.startswith("127."):
+                found.append(ip)
+    except OSError:
+        pass
+    return found or ["127.0.0.1"]
+
+
+# ── HTTP plumbing shared by the studio and remote servers ──────────────────
+
+def send_json(handler, obj, status=200):
+    body = json.dumps(obj).encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def read_body(handler, limit=MAX_BODY):
+    try:
+        length = int(handler.headers.get("Content-Length", "0"))
+    except ValueError:
+        return None
+    if length < 0 or length > limit:
+        return None
+    return handler.rfile.read(length)
+
+
+def read_json(handler, limit=65536):
+    if not handler.headers.get("Content-Type", "").startswith("application/json"):
+        return None
+    body = read_body(handler, limit)
+    if body is None:
+        return None
+    try:
+        return json.loads(body)
+    except ValueError:
+        return None
+
+
+def stream(handler, hub, produce, keepalive=15.0, on_open=None, on_close=None):
+    """Server-sent events. produce(cursor) -> (events, cursor) under hub.cond."""
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("X-Accel-Buffering", "no")
+    handler.end_headers()
+    handler.close_connection = True
+    if on_open:
+        on_open()
+    cursor = None
+    try:
+        handler.wfile.write(b"retry: 1500\n\n")
+        handler.wfile.flush()
+        while not hub.closed:
+            with hub.cond:
+                events, cursor = produce(cursor)
+                if not events:
+                    hub.cond.wait(keepalive)
+                    events, cursor = produce(cursor)
+            payload = b"".join(b"data: " + json.dumps(e).encode("utf-8") + b"\n\n" for e in events) or b": keepalive\n\n"
+            handler.wfile.write(payload)
+            handler.wfile.flush()
+    except (OSError, ValueError):
+        pass
+    finally:
+        if on_close:
+            on_close()
+
+
+def state_stream(hub):
+    def produce(cursor):
+        if cursor == hub.state_version:
+            return [], cursor
+        return [{"kind": "state", "state": hub.state}], hub.state_version
+    return produce
+
+
+class StudioApi:
+    """Mixed into the studio's request handler. Only this computer's studio page may call it."""
+
+    hub = None
+
+    def local_studio(self, write=False):
+        try:
+            ip = ipaddress.ip_address(self.client_address[0])
+        except ValueError:
+            return False
+        if not ip.is_loopback:
+            return False
+        port = self.server.server_address[1]
+        host = self.headers.get("Host", "")
+        if host not in ("127.0.0.1:%d" % port, "localhost:%d" % port, "[::1]:%d" % port):
+            return False
+        origin = self.headers.get("Origin")
+        if origin and origin != "http://" + host:
+            return False
+        if write and self.headers.get("X-Prism-Bridge") != "1":
+            return False
+        return True
+
+    def handle_api(self, method):
+        path = urllib.parse.urlsplit(self.path).path
+        hub = self.hub
+        if not path.startswith("/api/") or hub is None:
+            return False
+        if not self.local_studio(write=method == "POST"):
+            self.send_error(403, "Forbidden")
+            return True
+        if method == "GET" and path == "/api/info":
+            send_json(self, hub.info())
+        elif method == "GET" and path == "/api/state":
+            send_json(self, hub.state)
+        elif method == "GET" and path == "/api/events":
+            def produce(cursor):
+                if cursor is None:
+                    cursor = hub.seq
+                items = [c for s, c in hub.commands if s > cursor]
+                return [dict(i, kind="command") for i in items], hub.seq
+            def opened():
+                hub.studio_streams += 1
+            def closed():
+                hub.studio_streams -= 1
+            stream(self, hub, produce, on_open=opened, on_close=closed)
+        elif method == "POST" and path == "/api/state":
+            data = read_json(self, 262144)
+            if not isinstance(data, dict):
+                return send_json(self, {"error": "Expected a JSON object."}, 400) or True
+            hub.set_state(data)
+            send_json(self, {"ok": True, "remoteClients": hub.remote_streams})
+        elif method == "POST" and path == "/api/command":
+            ok = hub.push(read_json(self), "api")
+            send_json(self, {"ok": ok}, 200 if ok else 400)
+        elif method == "POST" and path == "/api/config":
+            hub.configure(read_json(self))
+            send_json(self, hub.info())
+        elif method == "POST" and path == "/api/preview":
+            if self.headers.get("Content-Type") != "image/jpeg":
+                send_json(self, {"error": "Expected image/jpeg."}, 415)
+            else:
+                data = read_body(self, 512 * 1024)
+                if data is None:
+                    send_json(self, {"error": "Preview too large."}, 413)
+                else:
+                    hub.set_preview(data)
+                    send_json(self, {"ok": True})
+        elif method == "POST" and path == "/api/dmx":
+            if self.headers.get("Content-Type") != "application/octet-stream":
+                send_json(self, {"error": "Expected application/octet-stream."}, 415)
+            else:
+                frame = parse_dmx_frame(read_body(self, 64 * 516) or b"\0")
+                if frame is None:
+                    send_json(self, {"error": "Malformed DMX frame."}, 400)
+                else:
+                    hub.send_dmx(frame)
+                    send_json(self, {"ok": not hub.dmx["error"], "error": hub.dmx["error"]})
+        elif method == "POST" and path == "/api/pjlink":
+            data = read_json(self) or {}
+            port = data.get("port", 4352)
+            result = pjlink(data.get("host"), data.get("command"), data.get("password") or "",
+                            port if isinstance(port, int) else 4352, value=data.get("value"))
+            send_json(self, result)
+        else:
+            self.send_error(404, "Not found")
+        return True
+
+
+class RemoteServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, handler, hub):
+        self.hub = hub
+        super().__init__(address, handler)
+
+
+class RemoteHandler(http.server.BaseHTTPRequestHandler):
+    """The phone remote: a few static files and a PIN-protected API, nothing else."""
+
+    server_version = "PrismRemote/1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def pin_ok(self):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        pin = self.headers.get("X-Prism-Pin") or (query.get("pin") or [""])[0]
+        return self.server.hub.check_pin(self.client_address[0], pin)
+
+    def static(self, name):
+        target = ROOT / name
+        try:
+            data = target.read_bytes()
+        except OSError:
+            return self.send_error(404, "Not found")
+        self.send_response(200)
+        self.send_header("Content-Type", REMOTE_FILES[name])
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        hub = self.server.hub
+        path = urllib.parse.urlsplit(self.path).path
+        if path in ("/", "/index.html"):
+            return self.static("control.html")
+        if path.lstrip("/") in REMOTE_FILES:
+            return self.static(path.lstrip("/"))
+        if not path.startswith("/api/"):
+            return self.send_error(404, "Not found")
+        if not self.pin_ok():
+            return send_json(self, {"error": "Wrong PIN."}, 401)
+        if path == "/api/state":
+            return send_json(self, hub.state)
+        if path == "/api/stream":
+            def opened():
+                hub.remote_streams += 1
+            def closed():
+                hub.remote_streams -= 1
+            return stream(self, hub, state_stream(hub), on_open=opened, on_close=closed)
+        if path == "/api/preview.jpg":
+            data = hub.preview
+            if not data:
+                return self.send_error(404, "No preview yet")
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return self.wfile.write(data)
+        return self.send_error(404, "Not found")
+
+    def do_POST(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path != "/api/command":
+            return self.send_error(404, "Not found")
+        if not self.pin_ok():
+            return send_json(self, {"error": "Wrong PIN."}, 401)
+        ok = self.server.hub.push(read_json(self), "remote")
+        return send_json(self, {"ok": ok}, 200 if ok else 400)
