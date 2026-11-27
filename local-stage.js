@@ -695,6 +695,8 @@ export function createLocalStage({
       }
     },
     speed: () => v()['playback.speed'],
+    // Runs a shortcut action by id (gamepad and other control surfaces).
+    run,
     // Beat position for scenes, shaders and quantised cues.
     beatInfo: (now = performance.now()) => beatInfo(v()['tempo.bpm'], anchor, now, v()['tempo.beatsPerBar'] || 4),
     // External clocks (MIDI clock) place beat `beats` at `now` without resetting the count.
