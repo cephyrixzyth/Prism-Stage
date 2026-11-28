@@ -31,6 +31,10 @@ Turn on **Listen for OSC** and set the port (9000 by default). TouchOSC, Open St
 | `/prism/raw/look.hue 45` | Set a control in its own units |
 | `/prism/action/<id>` | Any action from the table below |
 | `/prism/text "Hello"` | Show a line on the text overlay (an empty string hides it) |
+| `/prism/bpm 128` | Set the tempo, for DJ software or scripts that send tempo over OSC |
+| `/prism/beat` or `/prism/beat 3` | Mark a downbeat now, or beat 3 of the bar (counting from 1) |
+
+Ableton Link, Pioneer Pro DJ Link, NDI, Spout and Syphon are in [integrations.md](integrations.md).
 
 Set **Send OSC feedback to** and its port to receive changes back: `/prism/scene`, `/prism/cue`, `/prism/bpm`, `/prism/dimmer`, `/prism/crossfader`, `/prism/speed`, `/prism/playing`, `/prism/blackout`, `/prism/autopilot`, `/prism/strobe`, `/prism/frozen` and `/prism/macro/1` to `/prism/macro/8`. Use them to light buttons and move faders on a control surface.
 

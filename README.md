@@ -1,6 +1,6 @@
 # Prism Stage
 
-Prism Stage is a local visual authoring, performance, and projection studio. Start with `python launch.py` and open `http://127.0.0.1:4863/`. To run a show on one computer, press **Present here** (or **P**); see [`docs/single-machine.md`](docs/single-machine.md). Cue timing, scene ratings and playlists, master effects, lyrics, gamepads, LTC and the OBS/NDI route are in [`docs/performing.md`](docs/performing.md). The **Settings** page holds every preference for this machine. See `docs/` for artist and operator guides and `tests/` for automated checks.
+Prism Stage is a local visual authoring, performance, and projection studio. Start with `python launch.py` and open `http://127.0.0.1:4863/`. To run a show on one computer, press **Present here** (or **P**); see [`docs/single-machine.md`](docs/single-machine.md). Cue timing, scene ratings and playlists, master effects, lyrics, gamepads, LTC and the OBS/NDI route are in [`docs/performing.md`](docs/performing.md). Ableton Link, Pioneer Pro DJ Link, NDI, Spout and Syphon output, camera person effects and body control are in [`docs/integrations.md`](docs/integrations.md). The **Settings** page holds every preference for this machine. See `docs/` for artist and operator guides and `tests/` for automated checks.
 
 ## Verification
 
@@ -12,7 +12,7 @@ Browser checks in `tests/*.cjs` run against a started studio (`python3 launch.py
 
 ## Local server
 
-`launch.py` listens on loopback only and serves just the studio's runtime assets: top-level pages, scripts, styles and data, plus `docs/`, `evidence/`, `examples/`, `fonts/`, `preset-thumbs/`, `thumbs/` and `vendor/`. Git metadata, dotfiles, `tests/`, `tools/`, archived history, directory listings and any other file in the checkout return 404. A new runtime folder or file type has to be added to `RUNTIME_DIRS` or `RUNTIME_SUFFIXES` in `launch.py`.
+`launch.py` listens on loopback only and serves just the studio's runtime assets: top-level pages, scripts, styles and data, plus `docs/`, `evidence/`, `examples/`, `fonts/`, `preset-thumbs/`, `thumbs/` and `vendor/`. Git metadata, dotfiles, `tests/`, `tools/`, archived history, directory listings and any other file in the checkout return 404. The MediaPipe runtime and models in `vendor/mediapipe/` are served by name from `RUNTIME_FILES`. A new runtime folder or file type has to be added to `RUNTIME_DIRS`, `RUNTIME_SUFFIXES` or `RUNTIME_FILES` in `launch.py`.
 
 ## Portable release
 
@@ -26,6 +26,6 @@ This replaces `prism-stage/` with the committed files (without `docs/history/`),
 
 ## Third-party materials and licensing
 
-This repository includes bundled playback libraries with their upstream MIT notices in `vendor/`. Factory artwork, example presets, fonts, and imported format samples may have separate authorship or license terms. Review `RESEARCH.md`, `docs/`, and source attribution before redistribution. No blanket license is granted for third-party materials by this project README.
+This repository includes bundled playback libraries with their upstream MIT notices in `vendor/`, and the MediaPipe Tasks Vision runtime and two models (Apache License 2.0) in `vendor/mediapipe/`. Factory artwork, example presets, fonts, and imported format samples may have separate authorship or license terms. Review `RESEARCH.md`, `docs/`, and source attribution before redistribution. No blanket license is granted for third-party materials by this project README.
 
 The comparison with the earlier Zonefire project and the preserved historical scaffold are in [`docs/history/zonefire/`](docs/history/zonefire/PRISM-COMPARISON-REVIEW.md).

@@ -28,6 +28,14 @@ RUNTIME_DIRS = {
     "thumbs": (frozenset((".webp",)), False),
     "vendor": (frozenset((".js",)), False),
 }
+# Person detection for camera effects: the MediaPipe runtime and its two models.
+RUNTIME_FILES = frozenset((
+    "vendor/mediapipe/vision_bundle.mjs",
+    "vendor/mediapipe/vision_wasm_internal.js",
+    "vendor/mediapipe/vision_wasm_internal.wasm",
+    "vendor/mediapipe/selfie_segmenter.tflite",
+    "vendor/mediapipe/pose_landmarker_lite.task",
+))
 
 def runtime_asset(url_path):
     """Return the served file for a request path, or None when it is not a runtime asset."""
@@ -40,7 +48,9 @@ def runtime_asset(url_path):
     if any(p.startswith(".") for p in parts):
         return None
     suffix = pathlib.PurePosixPath(parts[-1]).suffix.lower()
-    if len(parts) == 1:
+    if "/".join(parts) in RUNTIME_FILES:
+        pass
+    elif len(parts) == 1:
         if suffix not in RUNTIME_SUFFIXES:
             return None
     else:
@@ -58,7 +68,7 @@ def runtime_asset(url_path):
 
 class StudioHandler(StudioApi, http.server.SimpleHTTPRequestHandler):
     server_version = "PrismStage/1"
-    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js":"text/javascript", ".mjs":"text/javascript", ".webp":"image/webp"}
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js":"text/javascript", ".mjs":"text/javascript", ".webp":"image/webp", ".wasm":"application/wasm", ".tflite":"application/octet-stream", ".task":"application/octet-stream"}
     def do_GET(self):
         if not self.handle_api("GET"):
             super().do_GET()
