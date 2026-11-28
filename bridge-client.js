@@ -19,7 +19,7 @@ export function bridgeConfig(v) {
     },
     remote: { enabled: v['bridge.remoteEnabled'], port: v['bridge.remotePort'] },
     pin: v['bridge.pin'],
-    dmx: { protocol: v['dmx.protocol'], host: v['dmx.host'] },
+    dmx: { protocol: v['dmx.protocol'], host: v['dmx.host'], adapter: v['dmx.adapter'] || '' },
     sync: {
       mode: v['tempo.source'] === 'link' || v['tempo.source'] === 'djlink' ? v['tempo.source'] : 'off',
       player: Number(v['tempo.djPlayer']) || 0,
@@ -75,14 +75,19 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
     infoTimer = 0,
     previewAt = 0,
     previewBusy = false,
+    // Whether the launcher put this tab in charge (the oldest open studio tab).
+    // Only that tab sends state, lights, video and tempo; null until it says.
+    lead = null,
+    studios = 0,
     disposed = false;
   const listeners = new Set();
   const emit = () => listeners.forEach((fn) => fn(status()));
-  const status = () => ({ available, info, remoteClients });
+  const status = () => ({ available, info, remoteClients, lead, studios });
   const post = (path, body, type = 'application/json') =>
     fetchImpl(path, { method: 'POST', headers: { ...HEADERS, 'Content-Type': type }, body, keepalive: false });
 
   async function refreshInfo() {
+    const was = available;
     try {
       const r = await fetchImpl('/api/info', { cache: 'no-store' });
       if (!r.ok) throw new Error();
@@ -91,6 +96,13 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
     } catch {
       available = false;
       info = null;
+    }
+    // The launcher started (late) or restarted: it forgot the settings and the
+    // last state, so send both again.
+    if (available && !was && !disposed) {
+      lastState = '';
+      pushConfig();
+      connect();
     }
     emit();
     return available;
@@ -106,11 +118,33 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
   function connect() {
     if (disposed || events || typeof EventSource === 'undefined') return;
     events = new EventSource('/api/events');
+    events.onerror = () => {
+      // A closed stream (the launcher answered with an error) does not retry
+      // by itself; drop it so the next info check opens a new one.
+      if (events?.readyState === 2) {
+        events = null;
+        lead = null;
+        available = false;
+      }
+    };
     events.onmessage = (e) => {
       let msg;
       try {
         msg = JSON.parse(e.data);
       } catch {
+        return;
+      }
+      if (msg?.kind === 'role') {
+        const was = lead;
+        lead = !!msg.lead;
+        studios = Number(msg.studios) || 0;
+        if (lead) {
+          // A new launcher, or the tab in charge closed: catch up.
+          lastState = '';
+          pushConfig();
+        } else if (was !== false)
+          notify('Another studio tab is using the control bridge. Remote commands, lights and video sharing follow that tab.');
+        emit();
         return;
       }
       if (msg?.kind === 'tempo') return onTempo(msg);
@@ -120,7 +154,7 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
     };
   }
   async function sendState() {
-    if (!available || disposed) return;
+    if (!available || disposed || lead !== true) return;
     let state;
     try {
       state = getState();
@@ -162,13 +196,11 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
   const unsubscribe = settings.subscribe((keys) => {
     if (keys.some((k) => CONFIG_KEYS.test(k))) pushConfig();
   });
-  (async () => {
-    if (!(await refreshInfo())) return;
-    await pushConfig();
-    connect();
-    stateTimer = setInterval(sendState, 200);
-    infoTimer = setInterval(refreshInfo, 2500);
-  })();
+  // Keeps checking even when the launcher is not there yet, so a launcher
+  // started (or restarted) after this page loads is picked up.
+  refreshInfo();
+  stateTimer = setInterval(sendState, 200);
+  infoTimer = setInterval(refreshInfo, 2500);
 
   return {
     status,
@@ -181,10 +213,14 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
     post,
     // Tells the Link session about a tempo set here (tap or typed).
     sendTempo(bpm) {
-      if (available) post('/api/tempo', JSON.stringify({ bpm })).catch(() => {});
+      if (available && lead === true) post('/api/tempo', JSON.stringify({ bpm })).catch(() => {});
     },
     get available() {
       return available;
+    },
+    // True when this tab is in charge of lights, video and remote state.
+    get lead() {
+      return available && lead === true;
     },
     refresh: refreshInfo,
     dispose() {
