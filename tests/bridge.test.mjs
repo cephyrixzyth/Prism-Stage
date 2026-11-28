@@ -103,7 +103,7 @@ test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no 
     assert.equal(info.remote.error, '');
 
     // Commands from OSC, REST and the remote all reach the studio's stream.
-    const stream = events(port, '/api/events', 4);
+    const stream = events(port, '/api/events', 5);
     await new Promise((r) => setTimeout(r, 300));
     const udp = dgram.createSocket('udp4');
     await new Promise((r) => udp.send(osc('/prism/go', 1), oscPort, '127.0.0.1', r));
@@ -118,7 +118,10 @@ test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no 
       body: JSON.stringify({ type: 'set', target: 'look.dimmer', value: 0.5 }),
     });
     assert.equal(remote.status, 200);
-    const got = await stream;
+    const [role, ...got] = await stream;
+    // The first studio stream is told it is in charge of the bridge.
+    assert.equal(role.kind, 'role');
+    assert.equal(role.lead, true);
     assert.deepEqual(
       got.map((c) => [c.type, c.source]),
       [
@@ -220,4 +223,81 @@ test('remote commands route to the studio and refuse unknown ones', () => {
   });
   assert.equal(cfg.osc.port, 9000);
   assert.equal(cfg.dmx.protocol, 'sacn');
+});
+
+// Opens a raw event stream and collects events as they arrive.
+function openStream(port, target) {
+  const got = [];
+  let ended = false;
+  const req = http.get({ host: '127.0.0.1', port, path: target }, (res) => {
+    let buf = '';
+    res.on('data', (c) => {
+      buf += c;
+      for (let i; (i = buf.indexOf('\n\n')) >= 0; ) {
+        const line = buf.slice(0, i).split('\n').find((l) => l.startsWith('data: '));
+        buf = buf.slice(i + 2);
+        if (line) got.push(JSON.parse(line.slice(6)));
+      }
+    });
+    res.on('end', () => (ended = true));
+  });
+  req.on('error', () => (ended = true));
+  return { got, close: () => req.destroy(), get ended() { return ended; } };
+}
+const until = async (check, ms = 3000) => {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 25));
+  }
+};
+
+test('one studio tab leads the bridge; PIN changes sign phones out; sACN universe 0 is reported', { skip: !python && 'no Python' }, async () => {
+  const { port, server } = await launch();
+  const remotePort = free();
+  try {
+    const a = openStream(port, '/api/events');
+    await until(() => a.got.length);
+    const b = openStream(port, '/api/events');
+    await until(() => b.got.length);
+    assert.deepEqual([a.got[0].kind, a.got[0].lead], ['role', true]);
+    assert.deepEqual([b.got[0].kind, b.got[0].lead], ['role', false]);
+    const send = (cmd) => request(port, '/api/command', { method: 'POST', headers: studio, body: JSON.stringify(cmd) });
+    await send({ type: 'action', id: 'nextCue' });
+    await until(() => a.got.some((e) => e.kind === 'command'));
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(b.got.filter((e) => e.kind === 'command').length, 0, 'the second tab must not take the cue too');
+    // The leader closes: the second tab takes over and gets the next command.
+    a.close();
+    await until(() => b.got.some((e) => e.kind === 'role' && e.lead));
+    await send({ type: 'action', id: 'prevCue' });
+    await until(() => b.got.some((e) => e.kind === 'command' && e.id === 'prevCue'));
+    b.close();
+
+    // A phone signed in with the old PIN loses its stream when the PIN changes.
+    const cfg = (body) => request(port, '/api/config', { method: 'POST', headers: studio, body: JSON.stringify(body) });
+    await cfg({ remote: { enabled: true, port: remotePort }, pin: '2468' });
+    const phone = openStream(remotePort, '/api/stream?pin=2468');
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(phone.ended, false);
+    await cfg({ pin: '1357' });
+    await until(() => phone.ended);
+    assert.equal((await request(remotePort, '/api/state?pin=2468')).status, 401);
+    assert.equal((await request(remotePort, '/api/state?pin=1357')).status, 200);
+
+    // sACN has no universe 0: say so instead of reporting success.
+    await cfg({ dmx: { protocol: 'sacn', host: '127.0.0.1' } });
+    const frame = Buffer.alloc(4 + 3);
+    frame.writeUInt16BE(0, 0);
+    frame.writeUInt16BE(3, 2);
+    const sent = await request(port, '/api/dmx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Prism-Bridge': '1' },
+      body: frame,
+    });
+    assert.equal(sent.json.ok, false);
+    assert.match(sent.json.error, /universe 0/);
+  } finally {
+    server.kill();
+  }
 });

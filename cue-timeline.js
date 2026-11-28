@@ -58,13 +58,19 @@ export function mountCueTimeline(host, { cues, position, cueName, locate, take, 
   clearSong.type = 'button';
   clearSong.hidden = true;
   head.append(title, readout, zoomLabel, songBtn, songInput, clearSong);
+  // The canvas covers only the visible part of the timeline and redraws as it
+  // scrolls; a spacer gives the scroll width. A canvas as wide as a whole show
+  // (an hour at the default zoom is 28,800 px, twice that on a HiDPI screen)
+  // goes past the browser's canvas size limit and draws nothing.
   const scroller = el('div', 'ct-scroll');
+  const spacer = el('div', 'ct-spacer');
   const canvas = el('canvas', 'ct-canvas');
   canvas.height = 76;
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', 'Cue timeline');
-  scroller.append(canvas);
+  scroller.append(canvas, spacer);
+  scroller.addEventListener('scroll', () => draw(), { passive: true });
   const hint = el('p', 'ct-hint', 'Click to jump to that moment · double-click a cue to take it · drag a cue’s right edge to change its hold');
   host.append(head, scroller, hint);
 
@@ -103,31 +109,34 @@ export function mountCueTimeline(host, { cues, position, cueName, locate, take, 
     const list = cues();
     const { starts, total } = cueStarts(list);
     const span = Math.max(total, song?.duration || 0, 10);
-    const width = Math.max(scroller.clientWidth || 600, Math.ceil(span * pps()) + 40);
-    return { list, starts, total, width };
+    const view = Math.max(1, scroller.clientWidth || 600);
+    const width = Math.max(view, Math.ceil(span * pps()) + 40);
+    return { list, starts, total, width, view };
   }
   function draw() {
-    const { list, starts, total, width } = layout();
+    const { list, starts, total, width, view } = layout();
     const dpr = window.devicePixelRatio || 1;
-    if (canvas.width !== Math.round(width * dpr)) {
-      canvas.width = Math.round(width * dpr);
-      canvas.style.width = width + 'px';
+    if (spacer.style.width !== width + 'px') spacer.style.width = width + 'px';
+    if (canvas.width !== Math.round(view * dpr) || canvas.height !== 76 * dpr) {
+      canvas.width = Math.round(view * dpr);
+      canvas.style.width = view + 'px';
       canvas.height = 76 * dpr;
       canvas.style.height = '76px';
     }
+    const left = scroller.scrollLeft || 0;
     const g = canvas.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.setTransform(dpr, 0, 0, dpr, -left * dpr, 0);
     const ink = css('--ink', '#ecede4'),
       muted = css('--muted', '#a5ada1'),
       accent = css('--accent', '#e8ba7c'),
       line = css('--line', '#343a33');
-    g.clearRect(0, 0, width, 76);
+    g.clearRect(left, 0, view, 76);
     const k = pps();
     // Ruler
     g.fillStyle = muted;
     g.font = '10px system-ui, sans-serif';
     const step = k >= 20 ? 5 : k >= 8 ? 10 : 30;
-    for (let s = 0; s * k < width; s += step) {
+    for (let s = Math.floor(left / k / (step * 2)) * step * 2; s * k < left + view; s += step) {
       g.fillRect(s * k, 0, 1, s % (step * 2) === 0 ? 8 : 4);
       if (s % (step * 2) === 0) g.fillText(formatTime(s), s * k + 3, 9);
     }
@@ -137,17 +146,18 @@ export function mountCueTimeline(host, { cues, position, cueName, locate, take, 
       if (song.cols !== cols) Object.assign(song, { cols, env: peaks(song.samples, cols) });
       const env = song.env;
       g.fillStyle = 'rgba(166, 199, 165, 0.35)';
-      for (let x = 0; x < cols; x++) {
+      for (let x = Math.max(0, Math.floor(left)), end = Math.min(cols, Math.ceil(left + view)); x < end; x++) {
         const h = env[x] * 24;
         g.fillRect(x, 64 - h, 1, Math.max(1, h));
       }
       g.fillStyle = muted;
-      g.fillText(songName, 4, 74);
+      g.fillText(songName, left + 4, 74);
     }
     // Cue blocks
     list.forEach((c, i) => {
       const x = starts[i] * k,
         w = Math.max(2, c.seconds * k);
+      if (x > left + view || x + w < left) return;
       const active = i === position().index;
       g.fillStyle = active ? accent : i === hover ? '#3a4138' : '#2a302a';
       g.fillRect(x + 1, 14, w - 2, 34);
@@ -179,7 +189,7 @@ export function mountCueTimeline(host, { cues, position, cueName, locate, take, 
 
   function hit(e) {
     const r = canvas.getBoundingClientRect();
-    const x = e.clientX - r.left;
+    const x = e.clientX - r.left + (scroller.scrollLeft || 0);
     const { list, starts } = layout();
     const t = x / pps();
     let index = -1,
@@ -196,7 +206,7 @@ export function mountCueTimeline(host, { cues, position, cueName, locate, take, 
   canvas.addEventListener('pointermove', (e) => {
     if (drag) {
       const r = canvas.getBoundingClientRect();
-      const seconds = Math.round((e.clientX - r.left) / pps() - drag.start);
+      const seconds = Math.round((e.clientX - r.left + (scroller.scrollLeft || 0)) / pps() - drag.start);
       const next = Math.min(3600, Math.max(1, seconds));
       if (next !== cues()[drag.index].seconds) setSeconds(drag.index, next, false);
       draw();

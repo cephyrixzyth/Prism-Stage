@@ -48,7 +48,10 @@
       sendValue(input.valueAsNumber);
     };
     input.addEventListener('pointerdown', () => dragging.add(input));
-    input.addEventListener('pointerup', () => setTimeout(() => dragging.delete(input), 400));
+    // A scroll gesture cancels the pointer without a pointerup; without this
+    // the fader would stop following the studio for good.
+    const release = () => setTimeout(() => dragging.delete(input), 400);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) input.addEventListener(type, release);
     input.addEventListener('input', () => {
       paint(input);
       if (timer) return;

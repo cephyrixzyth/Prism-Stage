@@ -4,6 +4,17 @@ Prism Stage can be driven from other devices and can drive lights and projectors
 
 Open **Settings** and scroll to **Connection status**, **Remote control and OSC**, **Projectors (PJ-Link)**, **Light fixtures** and **Lights (DMX)**. Every option is saved on this computer and travels in an exported rig file.
 
+## More than one studio tab
+
+Only one studio tab runs the bridge at a time: the one opened first. It takes
+the remote, OSC and REST commands and sends the lights, the video share, the
+phone's state and tempo changes to Link. Other studio tabs say "another studio
+tab is in charge" under Settings › Connection status. Close the first tab and
+the next one takes over within about a second.
+
+If the launcher restarts while the studio is open, the studio sends its
+settings again on its own; there is no need to reload.
+
 ## Phone and tablet remote
 
 1. Turn on **Phone and tablet remote**. The default port is 4864.
@@ -123,6 +134,11 @@ Prism Stage sends colour taken from the program picture to DMX lights through an
 5. In **Lights (DMX)** choose the protocol and address, then turn on **Send to lights**. A blank address broadcasts Art-Net on the local network or uses the standard sACN multicast group.
 
 **Lights master level** scales every fixture except dimmer channels on Dimmer + RGB fixtures, which carry the master instead. **Colour smoothing** slows fast changes. Lights follow blackout, fades, the master look and the flash limiter, because they sample the finished picture. Overlapping addresses are listed under the fixtures. Art-Net universes are sent as entered (nodes often start at 0); sACN universes start at 1.
+
+Lights are sent on the studio's frame clock, so they keep updating while the
+studio window is hidden behind a full-screen output (with Settings › Keep
+rendering when hidden on). sACN has no universe 0: lights on universe 0 are not
+sent over sACN, and the panel says so.
 
 ## Projectors (PJ-Link)
 
