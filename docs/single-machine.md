@@ -53,12 +53,14 @@ The **Settings** page in the sidebar holds every preference. They are saved on t
 | Playback | Speed, frame-rate limit (down to 15 fps for low power), fade-to-black time, key step sizes |
 | Master look | Dimmer, brightness, contrast, saturation, hue, soften, invert, monochrome, mirror (rear projection), flip (ceiling mount) |
 | Audio response | Sensitivity, noise gate, bass / mid / treble weight, smoothing |
-| Tempo and autopilot | BPM, autopilot, interval, what it picks, crossfade |
+| Tempo and autopilot | BPM, tempo source (tap, MIDI clock, Ableton Link, Pro DJ Link), autopilot, interval, what it picks, crossfade |
 | Strobe, flash safety and crossfader | Limiter, max flashes, flash threshold, strobe style, colour, timing, rate, length, auto crossfade time |
 | Startup | Page to open, start paused, start in blackout |
 | Interface | Accent colour, message duration, frame-rate readout, mini monitor position and size, reduced motion |
 | Stills and recording | Image format and quality, recording frame rate and bit rate |
 | Keyboard shortcuts | Every shortcut is rebindable; clashes are refused |
+| Video sharing | NDI, Spout and Syphon output, source name, picture size and frame rate ([integrations.md](integrations.md)) |
+| Camera effects and body control | Hands, position and movement driving macros and controls, plus a gesture action ([integrations.md](integrations.md)) |
 
 Use the search box to find a setting, *Reset section* to restore one group, and *Export / Import rig file* to copy your whole setup (settings, shortcuts, macros, LFOs, snapshots and every MIDI mapping) to another computer.
 

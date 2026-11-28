@@ -38,6 +38,8 @@ export const mediaDefaults = {
   keyColor: '#00ff00',
   keyTolerance: 0.13,
   keySoftness: 0.09,
+  effect: 'none',
+  effectSoftness: 0.3,
   loop: true,
   speed: 1,
   trimIn: 0,
@@ -55,6 +57,7 @@ export const mediaLimits = {
   opacity: [0, 1, 0.01],
   keyTolerance: [0, 0.75, 0.005],
   keySoftness: [0, 0.5, 0.005],
+  effectSoftness: [0, 1, 0.01],
   speed: [0.05, 4, 0.01],
   trimIn: [0, 86400, 0.001],
   trimOut: [0, 86400, 0.001],
@@ -64,6 +67,8 @@ const choices = {
   source: ['sprite', 'text', 'image', 'video', 'camera'],
   font: ['sans-serif', 'serif', 'monospace'],
   fit: ['contain', 'cover', 'stretch'],
+  // Person effects for camera and video layers (camera-ai.js).
+  effect: ['none', 'cutout', 'silhouette', 'glow', 'outline', 'trails'],
 };
 export const mediaTargets = targets(
   {

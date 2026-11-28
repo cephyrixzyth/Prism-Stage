@@ -3,6 +3,7 @@ import { mediaTargets, validateMedia, videoTime } from './media-model.js';
 import { prepareImage, prepareClip, onClipStored, openClip, seekVideo } from './media-assets.js';
 import { keepCamera } from './media-camera.js';
 import { requestFrame } from './frame-request.js';
+import { createPersonMask, personEffect } from './camera-ai.js';
 
 export async function prepareMedia(raw) {
   const s = validateMedia(raw);
@@ -111,7 +112,10 @@ export function createMediaPlayer(canvas, raw, initial) {
     liveSeeking = false,
     settledTarget = NaN;
   let loading = Promise.resolve(),
-    lastTime = 0;
+    lastTime = 0,
+    person = null;
+  const personOut = document.createElement('canvas'),
+    personState = {};
   const id = (o) =>
     o.source === 'image' ? o.image?.data : o.source === 'video' ? o.clip?.hash : o.source;
   function detach() {
@@ -166,6 +170,10 @@ export function createMediaPlayer(canvas, raw, initial) {
     if (!disposed && rev === generation) requestFrame();
   }
   loading = attach(initial);
+  const maskArrived = () => {
+    if (person && !disposed) requestFrame();
+  };
+  globalThis.addEventListener?.('prism-person-mask', maskArrived);
   const unsubscribe = onClipStored((e) => {
     if (s.source === 'video' && s.clip?.hash === e.detail) loading = attach();
   });
@@ -201,6 +209,19 @@ export function createMediaPlayer(canvas, raw, initial) {
       }
     }
     if (p.source === 'camera' && live?.srcObject && live.readyState >= 2) source = live;
+    if (p.effect !== 'none' && (p.source === 'camera' || p.source === 'video')) {
+      // Person effects: nothing is drawn until the person mask is ready, so the
+      // background never flashes up while the model loads.
+      person ||= createPersonMask();
+      const video = source instanceof HTMLVideoElement ? source : null;
+      const mask = video ? person.update(video, performance.now(), 0.2 + p.effectSoftness * 0.5) : null;
+      source = mask ? personEffect(personOut, video, mask, p, personState) : null;
+      // Keep drawing while the model loads, then on every new camera frame.
+      if (!mask && !person.error) requestFrame();
+    } else if (person) {
+      person.dispose();
+      person = null;
+    }
     const w = canvas.width,
       h = canvas.height;
     if (!p.chroma) {
@@ -253,7 +274,8 @@ export function createMediaPlayer(canvas, raw, initial) {
     getTelemetry() {
       return {
         source: s.source,
-        error,
+        error: error || person?.error || '',
+        person: person ? person.status : null,
         clipTime: s.source === 'video' ? videoTime(s, lastTime) : null,
       };
     },
@@ -262,6 +284,10 @@ export function createMediaPlayer(canvas, raw, initial) {
       generation++;
       unsubscribe();
       detach();
+      globalThis.removeEventListener?.('prism-person-mask', maskArrived);
+      person?.dispose();
+      person = null;
+      personOut.width = personOut.height = 1;
       scratch.width = 1;
       scratch.height = 1;
     },

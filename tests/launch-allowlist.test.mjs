@@ -42,6 +42,9 @@ test('launcher serves runtime assets and refuses everything else', { skip: !pyth
       '/examples/sprites/prism-beacon.png',
       '/fonts/dm-sans.ttf',
       '/vendor/butterchurn-2.6.7.min.js',
+      '/vendor/mediapipe/vision_bundle.mjs',
+      '/vendor/mediapipe/vision_wasm_internal.wasm',
+      '/vendor/mediapipe/selfie_segmenter.tflite',
       '/evidence/ember-arc-renderers.png',
       '/index.html?v=1',
     ];
@@ -58,6 +61,8 @@ test('launcher serves runtime assets and refuses everything else', { skip: !pyth
       '/docs/',
       '/examples/',
       '/vendor/SOURCES.md',
+      '/vendor/mediapipe/',
+      '/vendor/mediapipe/LICENSE',
       '/%2e%2e/%2e%2e/etc/passwd',
       '/docs/..%2f.git/config',
       '/thumbs/%5c..%5c.git%5cHEAD',

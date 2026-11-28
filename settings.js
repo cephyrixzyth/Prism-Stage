@@ -58,6 +58,24 @@ export const ACTIONS = [
   ['help', 'Show keyboard shortcuts', 'Shift+Slash'],
 ];
 
+// What body control (camera pose) can move: a macro or any live control.
+const BODY_TARGETS = [
+  ['', 'Nothing'],
+  ...Array.from({ length: 8 }, (_, i) => ['macro.' + (i + 1), 'Macro ' + (i + 1)]),
+  ['control.intensity', 'Intensity'],
+  ['control.scale', 'Scale'],
+  ['control.motion', 'Motion'],
+  ['control.hue', 'Hue shift'],
+  ['playback.speed', 'Speed'],
+  ['look.dimmer', 'Master dimmer'],
+  ['look.hue', 'Hue rotate'],
+  ['look.saturation', 'Saturation'],
+  ['perf.crossfader', 'A/B crossfader'],
+  ['strobe.rate', 'Strobe rate'],
+];
+// Gestures cannot open windows, go fullscreen or enter Learn (they need a click).
+const BODY_BLOCKED = new Set(['present', 'openOutput', 'pip', 'learn', 'settings', 'help', 'record', 'still']);
+
 export const SECTIONS = [
   {
     id: 'present',
@@ -218,8 +236,13 @@ export const SECTIONS = [
     items: [
       { key: 'tempo.bpm', label: 'Tempo', type: 'number', unit: 'BPM', min: 20, max: 300, step: 0.1, default: 120 },
       { key: 'tempo.source', label: 'Tempo source', type: 'select', default: 'tap',
-        options: [['tap', 'Tap or typed tempo'], ['midi', 'MIDI clock from the selected MIDI input']],
-        help: 'MIDI clock follows a DJ app, drum machine or DAW that sends clock to the MIDI input chosen under MIDI controls.' },
+        options: [['tap', 'Tap or typed tempo'], ['midi', 'MIDI clock from the selected MIDI input'], ['link', 'Ableton Link (DJ apps, Live, Bitwig)'], ['djlink', 'Pioneer Pro DJ Link (CDJ and XDJ players)']],
+        help: 'MIDI clock follows a drum machine, DAW or DJ app that sends clock to the MIDI input chosen under MIDI controls. Ableton Link joins rekordbox, Serato, Traktor, djay, VirtualDJ, Engine DJ, Live and Bitwig on this network. Pro DJ Link follows Pioneer players on the same network. Link and Pro DJ Link need launch.py.' },
+      { key: 'tempo.djPlayer', label: 'Follow player', type: 'select', default: '0',
+        options: [['0', 'Whichever player is playing'], ['1', 'Player 1'], ['2', 'Player 2'], ['3', 'Player 3'], ['4', 'Player 4'], ['5', 'Player 5'], ['6', 'Player 6']],
+        help: 'For Pro DJ Link. With several decks playing, choose the one that holds the tempo.' },
+      { key: 'tempo.linkLead', label: 'Send my tempo changes to Link', type: 'bool', default: true,
+        help: 'Tapping or typing a tempo changes it for every app in the Link session.' },
       { key: 'tempo.detect', label: 'Follow the audio tempo automatically', type: 'bool', default: false,
         help: 'Listens to the audio input for kicks and sets the tempo and beat. Tapping a tempo turns this off.' },
       { key: 'tempo.beatsPerBar', label: 'Beats per bar', type: 'number', min: 2, max: 12, step: 1, default: 4 },
@@ -356,6 +379,43 @@ export const SECTIONS = [
         placeholder: 'Blank uses a new PIN each launch', invalid: 'Use 4 to 12 digits.' },
       { key: 'bridge.previewFps', label: 'Picture on the remote', type: 'select', default: '2',
         options: [['0', 'Off'], ['1', '1 frame a second'], ['2', '2 frames a second'], ['5', '5 frames a second']] },
+    ],
+  },
+  {
+    id: 'video',
+    title: 'Video sharing (NDI, Spout, Syphon)',
+    description:
+      'Send the program to Resolume, TouchDesigner, OBS, vMix, MadMapper and other video software, on this computer (Spout on Windows, Syphon on macOS) or across the network (NDI). Needs launch.py, plus NDI Tools for NDI, the SpoutGL module for Spout or the syphon-python module for Syphon.',
+    items: [
+      { key: 'video.ndi', label: 'Share over NDI', type: 'bool', default: false },
+      { key: 'video.spout', label: 'Share over Spout (Windows)', type: 'bool', default: false },
+      { key: 'video.syphon', label: 'Share over Syphon (macOS)', type: 'bool', default: false },
+      { key: 'video.name', label: 'Source name', type: 'text', default: 'Prism Stage', max: 63,
+        help: 'The name other apps list for this picture.' },
+      { key: 'video.size', label: 'Picture size', type: 'select', default: '1280',
+        options: [['640', '640 × 360'], ['960', '960 × 540'], ['1280', '1280 × 720'], ['1920', '1920 × 1080']],
+        help: 'Larger pictures cost more processor time. The height follows the program shape.' },
+      { key: 'video.fps', label: 'Frames per second', type: 'select', default: '30',
+        options: [['15', '15'], ['24', '24'], ['30', '30'], ['60', '60']] },
+    ],
+  },
+  {
+    id: 'body',
+    title: 'Camera effects and body control',
+    description:
+      'Person detection runs on this computer, in the browser, with no internet connection. Add a camera layer to a media scene and choose a person effect there, or let your movements drive the show here.',
+    items: [
+      { key: 'body.enabled', label: 'Body control', type: 'bool', default: false,
+        help: 'Watches the default camera and moves the controls below as you move. The camera light stays on while this is on.' },
+      { key: 'body.leftHand', label: 'Left hand height moves', type: 'select', default: 'macro.1', options: BODY_TARGETS },
+      { key: 'body.rightHand', label: 'Right hand height moves', type: 'select', default: 'macro.2', options: BODY_TARGETS },
+      { key: 'body.spread', label: 'Hands apart moves', type: 'select', default: '', options: BODY_TARGETS },
+      { key: 'body.position', label: 'Left–right position moves', type: 'select', default: '', options: BODY_TARGETS },
+      { key: 'body.energy', label: 'Movement energy moves', type: 'select', default: '', options: BODY_TARGETS },
+      { key: 'body.gesture', label: 'Both hands up for half a second', type: 'select', default: '',
+        options: [['', 'Does nothing'], ...ACTIONS.filter(([id]) => !BODY_BLOCKED.has(id)).map(([id, label]) => [id, label])] },
+      { key: 'body.smoothing', label: 'Smoothing', type: 'range', min: 0, max: 0.95, step: 0.01, default: 0.6, unit: '%' },
+      { key: 'body.mirror', label: 'Mirror (camera faces you)', type: 'bool', default: true },
     ],
   },
   {
