@@ -172,6 +172,30 @@ export function mountLights(content, { settings, bridge, program, notify }) {
   const addStrip = button('Add LED strip');
   const status = el('span', 'cx-note');
   toolbar.append(addLight, addStrip, status);
+  // This computer's addresses, to pick the lighting network's adapter.
+  const adapters = el('p', 'cx-note');
+  adapters.hidden = true;
+  let adapterKey = '';
+  bridge.subscribe(({ available, info }) => {
+    const list = available ? info?.addresses || [] : [];
+    const key = list.join('|') + '|' + settings.get('dmx.adapter');
+    if (key === adapterKey) return;
+    adapterKey = key;
+    adapters.hidden = !list.length;
+    adapters.replaceChildren('This computer’s addresses (click to send lights from that network): ');
+    for (const ip of list) {
+      const b = button(ip, ip === settings.get('dmx.adapter') ? 'secondary active' : 'secondary');
+      b.setAttribute('aria-pressed', String(ip === settings.get('dmx.adapter')));
+      b.onclick = () => {
+        const next = settings.get('dmx.adapter') === ip ? '' : ip;
+        settings.set('dmx.adapter', next);
+        notify(next ? 'Lights now go out on the network of ' + next + '.' : 'Lights go out on the default network again.');
+        adapterKey = '';
+        bridge.refresh();
+      };
+      adapters.append(' ', b);
+    }
+  });
   const layout = el('div', 'cx-lights');
   const map = el('canvas', 'cx-map');
   map.width = 320;
@@ -182,7 +206,7 @@ export function mountLights(content, { settings, bridge, program, notify }) {
   layout.append(map, list);
   const warn = el('p', 'cx-error');
   warn.hidden = true;
-  content.append(toolbar, layout, warn);
+  content.append(toolbar, adapters, layout, warn);
 
   const sampler = el('canvas');
   sampler.width = 64;

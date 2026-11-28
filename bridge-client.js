@@ -19,7 +19,7 @@ export function bridgeConfig(v) {
     },
     remote: { enabled: v['bridge.remoteEnabled'], port: v['bridge.remotePort'] },
     pin: v['bridge.pin'],
-    dmx: { protocol: v['dmx.protocol'], host: v['dmx.host'] },
+    dmx: { protocol: v['dmx.protocol'], host: v['dmx.host'], adapter: v['dmx.adapter'] || '' },
     sync: {
       mode: v['tempo.source'] === 'link' || v['tempo.source'] === 'djlink' ? v['tempo.source'] : 'off',
       player: Number(v['tempo.djPlayer']) || 0,

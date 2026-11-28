@@ -370,7 +370,9 @@ class Hub:
         self.failures = {}
         self.osc = {"enabled": False, "port": 9000, "outHost": "", "outPort": 9001, "error": ""}
         self.remote = {"enabled": False, "port": 4864, "error": "", "addresses": []}
-        self.dmx = {"protocol": "artnet", "host": "", "error": "", "frames": 0}
+        self.dmx = {"protocol": "artnet", "host": "", "adapter": "", "error": "", "frames": 0}
+        self.dmx_sock = None
+        self.dmx_sock_for = None
         self.osc_sock = None
         self.osc_thread = None
         self.out_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -503,6 +505,12 @@ class Hub:
             self.dmx["protocol"] = "sacn" if dmx.get("protocol") == "sacn" else "artnet"
             host = dmx.get("host") or ""
             self.dmx["host"] = host if host == "" or valid_host(host) else ""
+            adapter = dmx.get("adapter") or ""
+            try:
+                adapter = str(ipaddress.IPv4Address(adapter)) if adapter else ""
+            except ValueError:
+                adapter = ""
+            self.dmx["adapter"] = adapter
         sync = cfg.get("sync")
         if isinstance(sync, dict):
             changed = self.tempo_sync.configure(sync.get("mode"), sync.get("player") if isinstance(sync.get("player"), int) else 0)
@@ -570,12 +578,36 @@ class Hub:
         self.remote["addresses"] = ["http://%s:%d/" % (ip, self.remote["port"]) for ip in lan_addresses()]
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
+    def dmx_socket(self):
+        """The socket lights go out on: bound to the chosen adapter, if any."""
+        adapter = self.dmx["adapter"]
+        if not adapter:
+            return self.out_sock, ""
+        if self.dmx_sock_for != adapter:
+            if self.dmx_sock:
+                self.dmx_sock.close()
+            self.dmx_sock, self.dmx_sock_for = None, None
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                sock.bind((adapter, 0))
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(adapter))
+            except OSError as exc:
+                sock.close()
+                return None, "Lights: this computer has no network adapter with the address %s (%s)." % (adapter, exc.strerror or exc)
+            self.dmx_sock, self.dmx_sock_for = sock, adapter
+        return self.dmx_sock, ""
+
     def send_dmx(self, universes):
         host = self.dmx["host"]
         proto = self.dmx["protocol"]
         self.dmx_seq = (self.dmx_seq + 1) % 256
+        sock, problem = self.dmx_socket()
+        if sock is None:
+            self.dmx["error"] = problem
+            return
         if proto == "artnet" and not host:
-            host = "255.255.255.255"
+            host = broadcast_for(self.dmx["adapter"])
         skipped = []
         try:
             for universe, data in universes:
@@ -584,9 +616,9 @@ class Hub:
                         skipped.append(universe)
                         continue
                     packet = sacn_packet(universe, data, self.dmx_seq or 1)
-                    self.out_sock.sendto(packet, (host or sacn_multicast(universe), SACN_PORT))
+                    sock.sendto(packet, (host or sacn_multicast(universe), SACN_PORT))
                 else:
-                    self.out_sock.sendto(artnet_packet(universe, data, self.dmx_seq or 1), (host, ARTNET_PORT))
+                    sock.sendto(artnet_packet(universe, data, self.dmx_seq or 1), (host, ARTNET_PORT))
             self.dmx["frames"] += 1
             self.dmx["error"] = ("Lights: sACN universes run from 1 to 63999, so universe %s was not sent. "
                                  "Renumber those lights or switch to Art-Net." % ", ".join(map(str, sorted(set(skipped))))
@@ -603,6 +635,7 @@ class Hub:
             "osc": {k: self.osc[k] for k in ("enabled", "port", "outHost", "outPort", "error")} | {"received": self.osc_received},
             "remote": dict(self.remote),
             "dmx": dict(self.dmx),
+            "addresses": lan_addresses(),
             "sync": self.tempo_sync.info(),
             "video": self.video.info(),
         }
@@ -629,11 +662,38 @@ class Hub:
         self.restart_osc()
         self.remote["enabled"] = False
         self.restart_remote()
+        if self.dmx_sock:
+            self.dmx_sock.close()
+            self.dmx_sock = None
         with self.cond:
             self.cond.notify_all()
 
 
-def lan_addresses():
+def broadcast_for(adapter):
+    """Art-Net broadcast address for an adapter address. Art-Net networks use
+    2.x.x.x and 10.x.x.x with a /8 mask; anything else is taken as a /24.
+    Without an adapter, the limited broadcast goes out on the default route."""
+    if not adapter:
+        return "255.255.255.255"
+    parts = adapter.split(".")
+    if parts[0] in ("2", "10"):
+        return parts[0] + ".255.255.255"
+    return ".".join(parts[:3]) + ".255"
+
+
+_lan_cache = [0.0, []]
+
+
+def lan_addresses(max_age=10.0):
+    now = time.monotonic()
+    if now - _lan_cache[0] < max_age and _lan_cache[1]:
+        return list(_lan_cache[1])
+    found = _find_lan_addresses()
+    _lan_cache[0], _lan_cache[1] = now, found
+    return list(found)
+
+
+def _find_lan_addresses():
     found = []
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

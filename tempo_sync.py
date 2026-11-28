@@ -21,6 +21,9 @@ import time
 
 CARABINER_PORT = 17000
 PRODJLINK_PORT = 50001
+PRODJLINK_STATUS_PORT = 50002
+STATUS_PLAYING, STATUS_MASTER, STATUS_SYNC, STATUS_ON_AIR = 0x40, 0x20, 0x10, 0x08
+MASTER_STALE = 3.0
 PRODJLINK_MAGIC = b"Qspt1WmJOL"
 STATUS_RE = re.compile(r"status\s*\{(.*)\}")
 FIELD_RE = re.compile(r":([a-z-]+)\s+([^\s}]+)")
@@ -54,6 +57,25 @@ def parse_beat_packet(data):
     }
 
 
+def parse_status_packet(data):
+    """Return {"player", "master", "playing", "onAir"} from a CDJ status packet, or None.
+
+    Players send these to port 50002 of the devices they know about. Prism
+    Stage only listens (it never announces itself as a player), so they arrive
+    only where the network or the gear delivers them here, for example older
+    players or a mirrored switch port. When they do, auto mode follows the
+    tempo master instead of guessing."""
+    if len(data) < 0x8A or data[:10] != PRODJLINK_MAGIC or data[0x0A] != 0x0A:
+        return None
+    flags = data[0x89]
+    return {
+        "player": data[0x21],
+        "master": bool(flags & STATUS_MASTER),
+        "playing": bool(flags & STATUS_PLAYING),
+        "onAir": bool(flags & STATUS_ON_AIR),
+    }
+
+
 class BeatCounter:
     """Turns beat-in-bar ticks into a running beat count that stays on the bar."""
 
@@ -82,16 +104,59 @@ class BeatCounter:
 
 
 class ProDjLinkFollower:
-    def __init__(self, report, player=0, port=PRODJLINK_PORT):
+    def __init__(self, report, player=0, port=PRODJLINK_PORT, status_port=PRODJLINK_STATUS_PORT):
         self.report = report
         self.player = player
         self.port = port
+        self.status_port = status_port
         self.sock = None
         self.error = ""
         self.devices = {}
         self.counter = BeatCounter()
         self.following = None
         self.last_beat = 0.0
+        self.status_sock = None
+        self.master = None
+        self.master_seen = 0.0
+
+    def handle_status(self, data, now=None):
+        now = time.monotonic() if now is None else now
+        status = parse_status_packet(data)
+        if not status:
+            return None
+        if status["master"]:
+            self.master, self.master_seen = status["player"], now
+        elif self.master == status["player"]:
+            self.master = None
+        return status
+
+    def current_master(self, now):
+        return self.master if self.master is not None and now - self.master_seen < MASTER_STALE else None
+
+    def _start_status(self):
+        # Optional: another app on this computer (rekordbox) may hold the port.
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("0.0.0.0", self.status_port))
+        except OSError:
+            return
+        sock.settimeout(1.0)
+        self.status_sock = sock
+        threading.Thread(target=self._status_loop, args=(sock,), daemon=True).start()
+
+    def _status_loop(self, sock):
+        while self.status_sock is sock:
+            try:
+                data, _ = sock.recvfrom(2048)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            try:
+                self.handle_status(data)
+            except (ValueError, IndexError):
+                continue
 
     def start(self):
         try:
@@ -110,15 +175,19 @@ class ProDjLinkFollower:
         sock.settimeout(1.0)
         self.sock = sock
         threading.Thread(target=self._loop, args=(sock,), daemon=True).start()
+        if self.status_port:
+            self._start_status()
         return True
 
     def stop(self):
-        sock, self.sock = self.sock, None
-        if sock:
-            try:
-                sock.close()
-            except OSError:
-                pass
+        for name in ("sock", "status_sock"):
+            sock = getattr(self, name)
+            setattr(self, name, None)
+            if sock:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
 
     def handle(self, data, now=None):
         now = time.monotonic() if now is None else now
@@ -128,9 +197,15 @@ class ProDjLinkFollower:
         self.devices[beat["player"]] = dict(beat, seen=now)
         if self.player and beat["player"] != self.player:
             return None
-        # Auto: stay with the player we follow while it keeps beating.
-        if not self.player and self.following not in (None, beat["player"]) and now - self.last_beat < 2.0:
-            return None
+        if not self.player:
+            # Auto: the tempo master when the players say who it is, else stay
+            # with the player we follow while it keeps beating.
+            master = self.current_master(now)
+            if master is not None and master in self.devices and now - self.devices[master]["seen"] < 2.0:
+                if beat["player"] != master:
+                    return None
+            elif self.following not in (None, beat["player"]) and now - self.last_beat < 2.0:
+                return None
         self.following = beat["player"]
         self.last_beat = now
         count = self.counter.tick(beat["beatInBar"], beat["bpm"], now, beat["player"])
@@ -144,6 +219,7 @@ class ProDjLinkFollower:
             "playerName": beat["name"],
             "pitch": beat["pitch"],
             "playing": True,
+            "master": self.current_master(now),
         }
         self.report(out)
         return out
@@ -368,11 +444,13 @@ def load_link_module():
 class TempoSync:
     """Owns whichever follower the studio asked for and keeps the latest report."""
 
-    def __init__(self, on_report, link_module=None, carabiner_port=CARABINER_PORT, djlink_port=PRODJLINK_PORT):
+    def __init__(self, on_report, link_module=None, carabiner_port=CARABINER_PORT, djlink_port=PRODJLINK_PORT,
+                 djlink_status_port=PRODJLINK_STATUS_PORT):
         self.on_report = on_report
         self.link_module = link_module if link_module is not None else load_link_module()
         self.carabiner_port = carabiner_port
         self.djlink_port = djlink_port
+        self.djlink_status_port = djlink_status_port
         self.mode = "off"
         self.player = 0
         self.follower = None
@@ -396,7 +474,8 @@ class TempoSync:
             else:
                 self.follower = CarabinerClient(self._report, port=self.carabiner_port)
         elif mode == "djlink":
-            self.follower = ProDjLinkFollower(self._report, player, port=self.djlink_port)
+            self.follower = ProDjLinkFollower(self._report, player, port=self.djlink_port,
+                                              status_port=self.djlink_status_port)
         if self.follower:
             self.follower.start()
         return True
@@ -433,4 +512,5 @@ class TempoSync:
             out["devices"] = sorted(
                 ({"player": d["player"], "name": d["name"], "bpm": d["bpm"]} for d in list(f.devices.values()) if now - d["seen"] < 5),
                 key=lambda d: d["player"])
+            out["master"] = f.current_master(time.monotonic())
         return out
