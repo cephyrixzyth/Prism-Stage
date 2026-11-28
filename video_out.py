@@ -188,7 +188,7 @@ class SpoutOutput:
                 import SpoutGL  # type: ignore
                 self.module = SpoutGL
             except Exception:
-                self.error = "Spout needs the SpoutGL module: run  py -3 -m pip install SpoutGL  and restart Prism Stage."
+                self.error = "Spout needs the SpoutGL module: run  py -3 -m pip install SpoutGL glfw  and restart Prism Stage."
                 return False
         return True
 
@@ -205,6 +205,12 @@ class SpoutOutput:
             if make:
                 make()
             else:
+                try:
+                    import glfw  # type: ignore  # noqa: F401
+                except ImportError:
+                    self.error = ("Spout needs an OpenGL window from the glfw module: run  "
+                                  "py -3 -m pip install glfw  and restart Prism Stage.")
+                    return False
                 self.window = hidden_gl_window()
             sender.setSenderName(name)
         except Exception as exc:

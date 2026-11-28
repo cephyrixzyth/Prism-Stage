@@ -76,7 +76,7 @@ class ProDjLinkTests(unittest.TestCase):
     def test_follower_over_udp(self):
         port = free_port()
         got = []
-        follower = tempo_sync.ProDjLinkFollower(got.append, player=0, port=port)
+        follower = tempo_sync.ProDjLinkFollower(got.append, player=0, port=port, status_port=0)
         self.assertTrue(follower.start(), follower.error)
         try:
             out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -101,6 +101,73 @@ class ProDjLinkTests(unittest.TestCase):
         follower.handle(beat_packet(player=3), now=1.0)
         follower.handle(beat_packet(player=1, bpm=100), now=1.1)
         self.assertEqual([g["player"] for g in got], [1])
+
+
+def status_packet(player=1, master=False, playing=True):
+    p = bytearray(0xD4)
+    p[0:10] = tempo_sync.PRODJLINK_MAGIC
+    p[0x0A] = 0x0A
+    p[0x21] = player
+    p[0x89] = (tempo_sync.STATUS_MASTER if master else 0) | (tempo_sync.STATUS_PLAYING if playing else 0)
+    return bytes(p)
+
+
+class FollowMasterTests(unittest.TestCase):
+    def test_parse_status(self):
+        s = tempo_sync.parse_status_packet(status_packet(player=2, master=True))
+        self.assertEqual((s["player"], s["master"], s["playing"]), (2, True, True))
+        self.assertIsNone(tempo_sync.parse_status_packet(beat_packet()))
+
+    def test_auto_follows_master(self):
+        got = []
+        f = tempo_sync.ProDjLinkFollower(got.append, player=0, status_port=0)
+        # Deck 1 starts first, deck 2 joins; without status, auto stays on deck 1.
+        f.handle(beat_packet(player=1, bpm=124), now=1.0)
+        f.handle(beat_packet(player=2, bpm=128), now=1.2)
+        self.assertEqual([g["player"] for g in got], [1])
+        # Deck 2 becomes tempo master: auto switches to it and ignores deck 1.
+        f.handle_status(status_packet(player=2, master=True), now=1.3)
+        f.handle(beat_packet(player=1, bpm=124), now=1.45)
+        f.handle(beat_packet(player=2, bpm=128), now=1.65)
+        self.assertEqual([g["player"] for g in got], [1, 2])
+        self.assertEqual(got[-1]["master"], 2)
+        # Master stops reporting: after a while auto falls back to whoever beats.
+        f.handle(beat_packet(player=1, bpm=124), now=10.0)
+        self.assertEqual(got[-1]["player"], 1)
+
+
+class LightsAdapterTests(unittest.TestCase):
+    def test_broadcast_for(self):
+        import bridge
+        self.assertEqual(bridge.broadcast_for(""), "255.255.255.255")
+        self.assertEqual(bridge.broadcast_for("2.0.0.10"), "2.255.255.255")
+        self.assertEqual(bridge.broadcast_for("10.1.2.3"), "10.255.255.255")
+        self.assertEqual(bridge.broadcast_for("192.168.1.20"), "192.168.1.255")
+
+    def test_adapter_socket(self):
+        import bridge
+        hub = bridge.Hub(4863)
+        try:
+            hub.configure({"dmx": {"protocol": "artnet", "host": "127.0.0.1", "adapter": "203.0.113.9"}})
+            hub.send_dmx([(0, b"\x01\x02\x03")])
+            self.assertIn("203.0.113.9", hub.dmx["error"])
+            rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            rx.bind(("127.0.0.1", 0))
+            rx.settimeout(2)
+            hub.configure({"dmx": {"protocol": "sacn", "host": "127.0.0.1", "adapter": "127.0.0.1"}})
+            old = bridge.SACN_PORT
+            bridge.SACN_PORT = rx.getsockname()[1]
+            try:
+                hub.send_dmx([(1, b"\xff\x00\x80")])
+                data, addr = rx.recvfrom(1024)
+            finally:
+                bridge.SACN_PORT = old
+                rx.close()
+            self.assertEqual(hub.dmx["error"], "")
+            self.assertEqual(addr[0], "127.0.0.1")
+            self.assertEqual(data[-3:], b"\xff\x00\x80")
+        finally:
+            hub.close()
 
 
 class LinkTests(unittest.TestCase):

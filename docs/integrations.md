@@ -32,6 +32,8 @@ Connect this computer to the same network switch or router as the players. Prism
 
 Pro DJ Link sends tempo and the beat within the bar, including pitch changes. If rekordbox's own lighting or another app on this computer already uses port 50001, the status line says so.
 
+**Which deck it follows.** With *Follow player* on automatic, Prism Stage follows the deck marked as tempo master when the players' status messages reach this computer (port 50002). Players send those only to devices they know about, and Prism Stage only listens and never joins the network as a player, so on many setups they do not arrive. Then it follows the deck that started first and stays with it while it plays. During a blend, choose the deck under *Follow player* if it matters.
+
 ### Tempo over OSC
 
 For anything else, such as beat-link-trigger, Mixxx controller scripts, a DAW or a lighting desk, send OSC to the port set under **Listen for OSC**:
@@ -47,7 +49,7 @@ Open **Settings → Video sharing (NDI, Spout, Syphon)** and turn on the outputs
 | Output | Works with | Install once |
 | --- | --- | --- |
 | NDI | OBS (with the NDI plugin), vMix, Resolume, TouchDesigner, MadMapper, Wirecast, NDI Studio Monitor, on this computer or another one on the network | NDI Tools from ndi.video/tools (includes the NDI runtime) |
-| Spout (Windows) | Resolume, TouchDesigner, MadMapper, OBS (with the Spout2 plugin), Notch | `py -3 -m pip install SpoutGL` |
+| Spout (Windows) | Resolume, TouchDesigner, MadMapper, OBS (with the Spout2 plugin), Notch | `py -3 -m pip install SpoutGL glfw` |
 | Syphon (macOS) | Resolume, MadMapper, VDMX, Millumin, OBS (Syphon Client source) | `python3 -m pip install syphon-python` |
 
 Restart Prism Stage after installing. If a library is missing, **Connection status** says exactly what to install, and the other outputs keep working.
