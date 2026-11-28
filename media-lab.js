@@ -11,6 +11,7 @@ import {
   stopCamera,
 } from './media-camera.js';
 import { createMediaPlayer, prepareMedia } from './media-player.js';
+import { EFFECTS } from './camera-ai.js';
 import {
   mediaDefaults,
   mediaLimits,
@@ -383,6 +384,15 @@ function mountEditor(host, settings, onEdit) {
   ])
     form.range(placement, k, n, mediaLimits[k], u);
   form.check(placement, 'mirror', 'Mirror horizontally');
+  const people = form.group('Person effects');
+  form.select(people, 'effect', 'Effect', Object.fromEntries(EFFECTS));
+  form.range(people, 'effectSoftness', 'Edge softness', mediaLimits.effectSoftness);
+  const peopleHint = element(
+    'p',
+    'Finds the person in a camera or video layer on this computer, with no internet needed. Silhouette uses the fill colour; glow, outline and trails use the outline colour and width.',
+  );
+  peopleHint.className = 'hint';
+  people.append(peopleHint);
   const key = form.group('Chroma key');
   form.check(key, 'chroma', 'Enable chroma key');
   color(key, 'keyColor', 'Key color');
@@ -391,7 +401,9 @@ function mountEditor(host, settings, onEdit) {
   form.bindings.push((s) => {
     shape.hidden = s.source !== 'sprite';
     text.hidden = s.source !== 'text';
-    ink.hidden = shape.hidden && text.hidden;
+    const personEffect = (s.source === 'camera' || s.source === 'video') && s.effect !== 'none';
+    ink.hidden = shape.hidden && text.hidden && !personEffect;
+    people.hidden = s.source !== 'camera' && s.source !== 'video';
     images.hidden = s.source !== 'image';
     videos.hidden = s.source !== 'video';
     cam.hidden = s.source !== 'camera';

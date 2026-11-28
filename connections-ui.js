@@ -57,6 +57,8 @@ export const OSC_HELP = [
   ['/prism/set/look.dimmer 0.8', 'Any control, 0 to 1 across its range'],
   ['/prism/action/strobe', 'Any keyboard action by its id'],
   ['/prism/text "Hello"', 'Show a line of text'],
+  ['/prism/bpm 128', 'Set the tempo (from DJ software, Mixxx, beat-link-trigger)'],
+  ['/prism/beat', 'Mark a downbeat (/prism/beat 3 marks beat 3 of the bar)'],
 ];
 
 export function mountBridgeStatus(content, { bridge, settings, notify }) {
@@ -88,6 +90,7 @@ export function mountBridgeStatus(content, { bridge, settings, notify }) {
     const parts = ['Bridge running'];
     if (info.osc.enabled) parts.push('OSC on port ' + info.osc.port + ' (' + info.osc.received + ' messages received)');
     if (info.remote.enabled) parts.push(remoteClients + (remoteClients === 1 ? ' remote connected' : ' remotes connected'));
+    parts.push(...syncParts(info.sync), ...videoParts(info.video));
     state.textContent = parts.join(' · ') + '.';
     remote.replaceChildren();
     if (info.remote.enabled && info.remote.addresses.length) {
@@ -111,10 +114,44 @@ export function mountBridgeStatus(content, { bridge, settings, notify }) {
       if (!settings.get('bridge.pin'))
         remote.append(el('small', null, 'This PIN changes each time Prism Stage starts. Set your own above to keep it.'));
     }
-    const problems = [info.osc.error, info.remote.error, settings.get('dmx.enabled') ? info.dmx.error : ''].filter(Boolean);
+    const video = info.video || {};
+    const problems = [
+      info.osc.error,
+      info.remote.error,
+      settings.get('dmx.enabled') ? info.dmx.error : '',
+      info.sync?.mode !== 'off' && !info.sync?.connected ? info.sync?.error : '',
+      ...['ndi', 'spout', 'syphon'].map((k) => (video[k]?.enabled ? video[k].error : '')),
+    ].filter(Boolean);
     errors.hidden = !problems.length;
     errors.textContent = problems.join(' ');
   });
+}
+
+// Tempo followers and video sharing, as the bridge reports them.
+export function syncParts(sync) {
+  if (!sync || sync.mode === 'off') return [];
+  const bpm = sync.bpm ? ' at ' + Math.round(sync.bpm * 10) / 10 + ' BPM' : '';
+  if (sync.mode === 'link') {
+    if (!sync.connected) return ['Ableton Link: waiting for a Link session' + (sync.via ? ' (' + sync.via + ')' : '')];
+    const peers = sync.peers === 1 ? '1 other app' : sync.peers + ' other apps';
+    return ['Ableton Link: ' + peers + bpm];
+  }
+  if (!sync.connected) {
+    const seen = sync.devices?.length ? sync.devices.length + ' players seen, none playing' : 'listening for Pioneer players';
+    return ['Pro DJ Link: ' + seen];
+  }
+  return ['Pro DJ Link: following player ' + sync.player + bpm];
+}
+export function videoParts(video) {
+  if (!video) return [];
+  const out = [];
+  for (const [key, label] of [['ndi', 'NDI'], ['spout', 'Spout'], ['syphon', 'Syphon']]) {
+    const o = video[key];
+    if (!o?.enabled || o.error) continue;
+    const who = key === 'ndi' ? (o.receivers === 1 ? '1 receiver' : o.receivers + ' receivers') : o.receivers ? 'in use' : 'ready';
+    out.push(label + ' "' + video.name + '": ' + (video.receiving ? who : 'waiting for frames'));
+  }
+  return out;
 }
 
 // ── Lights ───────────────────────────────────────────────────────────────
