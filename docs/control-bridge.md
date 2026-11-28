@@ -140,6 +140,12 @@ studio window is hidden behind a full-screen output (with Settings › Keep
 rendering when hidden on). sACN has no universe 0: lights on universe 0 are not
 sent over sACN, and the panel says so.
 
+With Wi-Fi and a wired lighting network on the same computer, set **Network
+adapter** to this computer's address on the lighting network (the Light
+fixtures panel lists the addresses; click one). Art-Net then broadcasts on that
+network (2.255.255.255 or 10.255.255.255 for the usual Art-Net ranges, the /24
+broadcast otherwise), and sACN multicast goes out of that adapter.
+
 ## Projectors (PJ-Link)
 
 Most network projectors support PJ-Link class 1 on port 4352. **Add projector**, enter its IP address and its PJ-Link password if one is set, then use **On**, **Standby**, **Close shutter**, **Open shutter**, **Status**, **Errors** and **Lamp hours**. **Switch input** takes the two-digit PJ-Link input number, for example 31 for HDMI 1 on many models. The **All projectors** buttons act on every projector in the list. Passwords are stored in this browser and included in exported rig files.

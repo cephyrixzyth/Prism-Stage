@@ -4,7 +4,15 @@
 // control is used, and the model never runs on the thread that draws the show.
 
 const WORKER = new URL('./camera-ai-worker.js', import.meta.url);
-const frameOf = (source) => (source.videoWidth ? source.currentTime : -1);
+// A key for "this exact picture": the time of a video frame, or the image
+// itself for a still (which never changes, so the model runs on it once).
+// Canvases (animated clips) may change at any time, so they get -1: run at the rate limit.
+const frameOf = (source) =>
+  source.videoWidth
+    ? source.currentTime
+    : typeof HTMLImageElement !== 'undefined' && source instanceof HTMLImageElement
+      ? 'img:' + (source.currentSrc || source.src)
+      : -1;
 
 // A small copy of a video frame: the models work at 256 × 256, so this keeps
 // the copy, the transfer and the mask cheap.
@@ -141,7 +149,10 @@ export function createPersonMask({ maxRate = 30 } = {}) {
       ease = smoothing;
       if (!source) return canvas;
       const frame = frameOf(source);
-      if (!((frame === lastFrame && frame >= 0) || now - lastRun < 1000 / maxRate - 1)) {
+      const still = typeof frame === 'string';
+      // A still image needs one mask (again once the model is ready); a video a new one per frame.
+      const done = frame === lastFrame && (still ? Boolean(canvas) : frame >= 0);
+      if (!(done || now - lastRun < 1000 / maxRate - 1)) {
         if (runner.send(source, now)) {
           lastFrame = frame;
           lastRun = now;
