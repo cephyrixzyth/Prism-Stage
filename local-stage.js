@@ -732,6 +732,13 @@ export function createLocalStage({
     syncBeat(now, beats) {
       anchor = now - beats * (60000 / v()['tempo.bpm']);
     },
+    // Link and Pro DJ Link report the beat many times a second: small differences
+    // are eased out so the beat light and LFOs do not jitter, large ones snap.
+    followBeat(now, beats) {
+      const target = now - beats * (60000 / v()['tempo.bpm']),
+        diff = target - anchor;
+      anchor += Math.abs(diff) > 40 ? diff : diff * 0.3;
+    },
     get frozen() {
       return frozen;
     },

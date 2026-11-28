@@ -37,6 +37,8 @@ import { createSettings, createAudioShaper, SETTINGS_KEY } from './settings.js';
 import { createLocalStage } from './local-stage.js';
 import { mountSettingsPage, applyPendingRig, addSettingsPanel } from './settings-page.js';
 import { createBridge, routeCommand } from './bridge-client.js';
+import { createVideoShare } from './video-share.js';
+import { createBodyControl } from './body-control.js';
 import { mountBridgeStatus, mountLights, mountProjectors } from './connections-ui.js';
 import { TARGET as PERF_TARGET } from './performance-model.js';
 import { createPerformance } from './performance.js';
@@ -129,6 +131,34 @@ function receiveMidiRealtime(status, now) {
   }
   if (r.downbeat) local.syncBeat(now, r.beat);
 }
+// Ableton Link and Pioneer Pro DJ Link, reported by the launcher bridge when
+// Settings › Tempo source picks them. Tempo changes made here go back to Link.
+let externalBpm = NaN;
+function receiveExternalTempo(msg) {
+  if (!local || msg.source !== settings.get('tempo.source')) return;
+  const now = performance.now() - Math.min(500, Math.max(0, Number(msg.ageMs) || 0));
+  if (Number.isFinite(msg.bpm) && msg.bpm >= 20 && msg.bpm <= 300 && Math.abs(msg.bpm - settings.get('tempo.bpm')) >= 0.01) {
+    externalBpm = msg.bpm;
+    settings.set('tempo.bpm', msg.bpm);
+  }
+  if (Number.isFinite(msg.beat)) local.followBeat(now, msg.beat);
+}
+function sendTempoToLink(keys) {
+  if (!keys.includes('tempo.bpm') || settings.get('tempo.source') !== 'link' || !settings.get('tempo.linkLead')) return;
+  const bpm = settings.get('tempo.bpm');
+  if (Math.abs(bpm - externalBpm) < 0.01) return;
+  externalBpm = bpm;
+  bridge?.sendTempo(bpm);
+}
+// OSC /prism/beat: line the beat count up so beat `inBar` (0 = downbeat) of a bar falls now.
+function markBeat(inBar) {
+  if (!local) return;
+  const now = performance.now(),
+    per = settings.get('tempo.beatsPerBar') || 4,
+    at = inBar == null ? 0 : ((inBar % per) + per) % per,
+    beats = local.beatInfo(now).beats;
+  local.syncBeat(now, Math.round((beats - at) / per) * per + at);
+}
 const catalog = () => [...PRESETS, ...state.assets];
 let factoryScenes = new Map();
 const sceneById = (id) => factoryScenes.get(id) || catalog().find((item) => item.id === id);
@@ -152,7 +182,7 @@ let modulated = false;
 let audioControls;
 const takes = createTakeScheduler();
 const marks = createSceneMarks();
-let marksUi, masterFx, textUi, hud, gamepad, bridge;
+let marksUi, masterFx, textUi, hud, gamepad, bridge, videoShare, body;
 let cueFadeSeconds = 0;
 // Media that finishes loading or seeking while paused needs one more program frame.
 onFrameRequest(() => {
@@ -1459,6 +1489,8 @@ function animate(stamp) {
     projection.renderFrame();
     remote?.renderFrame();
     recording?.render();
+    videoShare?.frame(stamp);
+    body?.tick(stamp);
     if (meterAge > 0.12) {
       warmNextCue();
       if (stamp - liveSavedAt > 2000) {
@@ -1811,6 +1843,11 @@ function mountConnections() {
     targets: PERF_TARGET,
     applyTarget: (t, value) => perf.applyTarget(t, value),
     showText: (text) => masterFx.setText(text),
+    setTempo(bpm) {
+      settings.set('tempo.bpm', bpm);
+      if (settings.get('tempo.detect')) settings.set('tempo.detect', false);
+    },
+    beat: markBeat,
   };
   bridge = createBridge({
     settings,
@@ -1818,7 +1855,10 @@ function mountConnections() {
     notify,
     getState: bridgeState,
     onCommand: (cmd) => routeCommand(cmd, api),
+    onTempo: receiveExternalTempo,
   });
+  settings.subscribe(sendTempoToLink);
+  videoShare = createVideoShare({ settings, bridge, program: preview });
   const status = addSettingsPanel(host, {
     id: 'bridge-status',
     title: 'Connection status',
@@ -1842,6 +1882,21 @@ function mountConnections() {
     before: 'fixtures',
   });
   mountProjectors(pj.content, { bridge, notify });
+  body = createBodyControl({
+    settings,
+    targets: PERF_TARGET,
+    setMacro: api.setMacro,
+    applyTarget: api.applyTarget,
+    run: (id) => local.run(id),
+    notify,
+  });
+  const bodyPanel = addSettingsPanel(host, {
+    id: 'body-status',
+    title: 'Body tracking',
+    description: 'What the camera sees right now. The bars move as you raise your hands, spread your arms, step sideways and move.',
+    before: 'body',
+  });
+  body.mount(bodyPanel.content);
 }
 start().catch((e) => {
   document.documentElement.dataset.studio = 'failed';

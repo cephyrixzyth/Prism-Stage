@@ -4,7 +4,7 @@
 // file URL) it reports itself unavailable and does nothing else.
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-Prism-Bridge': '1' };
-const CONFIG_KEYS = /^(bridge|dmx)\./;
+const CONFIG_KEYS = /^(bridge|dmx|video)\.|^tempo\.(source|djPlayer)$/;
 // Actions that need a click in this window (popups, fullscreen) or only make
 // sense at the keyboard are not offered to remote controllers.
 export const REMOTE_BLOCKED = new Set(['present', 'openOutput', 'pip', 'learn', 'settings', 'help', 'miniMonitor', 'hud']);
@@ -20,6 +20,11 @@ export function bridgeConfig(v) {
     remote: { enabled: v['bridge.remoteEnabled'], port: v['bridge.remotePort'] },
     pin: v['bridge.pin'],
     dmx: { protocol: v['dmx.protocol'], host: v['dmx.host'] },
+    sync: {
+      mode: v['tempo.source'] === 'link' || v['tempo.source'] === 'djlink' ? v['tempo.source'] : 'off',
+      player: Number(v['tempo.djPlayer']) || 0,
+    },
+    video: { ndi: !!v['video.ndi'], spout: !!v['video.spout'], syphon: !!v['video.syphon'], name: v['video.name'] || 'Prism Stage' },
   };
 }
 
@@ -47,12 +52,20 @@ export function routeCommand(cmd, api) {
     case 'text':
       api.showText(cmd.text);
       return '';
+    case 'tempo':
+      if (!api.setTempo || !(cmd.bpm >= 20 && cmd.bpm <= 300)) return 'Tempo must be 20 to 300 BPM.';
+      api.setTempo(cmd.bpm);
+      return '';
+    case 'beat':
+      if (!api.beat) return 'Unknown command.';
+      api.beat(Number.isInteger(cmd.beat) ? cmd.beat : null);
+      return '';
     default:
       return 'Unknown command.';
   }
 }
 
-export function createBridge({ settings, getState, onCommand, program, notify = () => {}, fetchImpl = globalThis.fetch }) {
+export function createBridge({ settings, getState, onCommand, onTempo = () => {}, program, notify = () => {}, fetchImpl = globalThis.fetch }) {
   let available = false,
     info = null,
     events = null,
@@ -100,6 +113,7 @@ export function createBridge({ settings, getState, onCommand, program, notify = 
       } catch {
         return;
       }
+      if (msg?.kind === 'tempo') return onTempo(msg);
       if (msg?.kind !== 'command') return;
       const error = onCommand(msg);
       if (error) notify('Remote: ' + error);
@@ -163,8 +177,12 @@ export function createBridge({ settings, getState, onCommand, program, notify = 
       fn(status());
       return () => listeners.delete(fn);
     },
-    // Raw access for the lights and projector panels.
+    // Raw access for the lights, projector and video panels.
     post,
+    // Tells the Link session about a tempo set here (tap or typed).
+    sendTempo(bpm) {
+      if (available) post('/api/tempo', JSON.stringify({ bpm })).catch(() => {});
+    },
     get available() {
       return available;
     },

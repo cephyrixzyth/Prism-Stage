@@ -4,7 +4,9 @@ The studio page stays in charge of the show. This module relays:
   * commands from OSC, the REST API and the phone remote to the studio,
   * the studio's state to OSC listeners and the phone remote,
   * DMX frames from the studio to Art-Net or sACN lights,
-  * PJ-Link commands from the studio to projectors.
+  * PJ-Link commands from the studio to projectors,
+  * tempo from Ableton Link or Pioneer Pro DJ Link to the studio (tempo_sync.py),
+  * the program picture from the studio to NDI, Spout or Syphon (video_out.py).
 
 Only the studio page on this computer (loopback, same origin) may change the
 configuration, send lights or talk to projectors. The phone remote is off until
@@ -24,6 +26,9 @@ import threading
 import time
 import urllib.parse
 import uuid
+
+from tempo_sync import TempoSync
+from video_out import VideoOut, MAX_WIDTH, MAX_HEIGHT
 
 ROOT = pathlib.Path(__file__).resolve().parent
 MAX_BODY = 1 << 20
@@ -60,6 +65,11 @@ def clean_command(cmd):
         return {"type": "scene", "id": cmd["id"]}
     if kind == "text" and isinstance(cmd.get("text"), str) and len(cmd["text"]) <= 400:
         return {"type": "text", "text": cmd["text"]}
+    if kind == "tempo" and number(cmd.get("bpm")) and 20 <= cmd["bpm"] <= 300:
+        return {"type": "tempo", "bpm": float(cmd["bpm"])}
+    if kind == "beat":
+        beat = cmd.get("beat")
+        return {"type": "beat", "beat": int(beat) if number(beat) and 0 <= beat < 1e6 else None}
     return None
 
 
@@ -162,6 +172,16 @@ def osc_to_command(address, args):
         return clean_command({"type": "set", "target": parts[1], "value": float(num), "normalized": False})
     if len(parts) == 1 and parts[0] == "text" and isinstance(first, str):
         return clean_command({"type": "text", "text": first})
+    # Tempo from DJ software, beat-link-trigger, Mixxx or a DAW: /prism/bpm 128,
+    # /prism/beat (a downbeat) or /prism/beat 3 (beat 3 of the bar, counting from 1).
+    if len(parts) == 1 and parts[0] == "bpm" and num is not None:
+        return clean_command({"type": "tempo", "bpm": float(num)})
+    if len(parts) == 1 and parts[0] == "beat":
+        if num is None:
+            return clean_command({"type": "beat"})
+        if isinstance(first, int) and first >= 1:
+            return clean_command({"type": "beat", "beat": first - 1})
+        return clean_command({"type": "beat"}) if num > 0.5 else None
     return None
 
 
@@ -354,6 +374,24 @@ class Hub:
         self.dmx_seq = 0
         self.osc_received = 0
         self.closed = False
+        self.tempo = None
+        self.tempo_version = 0
+        self.tempo_sync = TempoSync(self.set_tempo_report)
+        self.video = VideoOut()
+
+    def set_tempo_report(self, report):
+        with self.cond:
+            self.tempo = report
+            self.tempo_version += 1
+            self.cond.notify_all()
+
+    def tempo_event(self):
+        t = self.tempo
+        if not t:
+            return None
+        age = max(0.0, time.monotonic() - t["at"]) * 1000
+        return {"kind": "tempo", "source": t["source"], "bpm": t["bpm"], "beat": t["beat"], "ageMs": round(age, 2),
+                "peers": t.get("peers", 0), "player": t.get("player"), "playing": t.get("playing", True)}
 
     # Commands flow to the studio's event stream.
     def push(self, cmd, source):
@@ -429,6 +467,14 @@ class Hub:
             self.dmx["protocol"] = "sacn" if dmx.get("protocol") == "sacn" else "artnet"
             host = dmx.get("host") or ""
             self.dmx["host"] = host if host == "" or valid_host(host) else ""
+        sync = cfg.get("sync")
+        if isinstance(sync, dict):
+            self.tempo_sync.configure(sync.get("mode"), sync.get("player") if isinstance(sync.get("player"), int) else 0)
+            with self.cond:
+                self.tempo = None
+        video = cfg.get("video")
+        if isinstance(video, dict):
+            self.video.configure(video)
 
     def restart_osc(self):
         if self.osc_sock:
@@ -513,6 +559,8 @@ class Hub:
             "osc": {k: self.osc[k] for k in ("enabled", "port", "outHost", "outPort", "error")} | {"received": self.osc_received},
             "remote": dict(self.remote),
             "dmx": dict(self.dmx),
+            "sync": self.tempo_sync.info(),
+            "video": self.video.info(),
         }
 
     def check_pin(self, ip, pin):
@@ -529,6 +577,8 @@ class Hub:
 
     def close(self):
         self.closed = True
+        self.tempo_sync.stop()
+        self.video.close()
         self.osc["enabled"] = False
         self.restart_osc()
         self.remote["enabled"] = False
@@ -666,9 +716,13 @@ class StudioApi:
         elif method == "GET" and path == "/api/events":
             def produce(cursor):
                 if cursor is None:
-                    cursor = hub.seq
-                items = [c for s, c in hub.commands if s > cursor]
-                return [dict(i, kind="command") for i in items], hub.seq
+                    cursor = (hub.seq, hub.tempo_version)
+                items = [dict(c, kind="command") for s, c in hub.commands if s > cursor[0]]
+                if hub.tempo_version != cursor[1]:
+                    tempo = hub.tempo_event()
+                    if tempo:
+                        items.append(tempo)
+                return items, (hub.seq, hub.tempo_version)
             def opened():
                 hub.studio_streams += 1
             def closed():
@@ -706,6 +760,13 @@ class StudioApi:
                 else:
                     hub.send_dmx(frame)
                     send_json(self, {"ok": not hub.dmx["error"], "error": hub.dmx["error"]})
+        elif method == "POST" and path == "/api/tempo":
+            data = read_json(self) or {}
+            bpm = data.get("bpm")
+            ok = isinstance(bpm, (int, float)) and not isinstance(bpm, bool) and 20 <= bpm <= 300 and hub.tempo_sync.set_tempo(float(bpm))
+            send_json(self, {"ok": bool(ok)})
+        elif method == "POST" and path == "/api/frame":
+            self.receive_frame(hub)
         elif method == "POST" and path == "/api/pjlink":
             data = read_json(self) or {}
             port = data.get("port", 4352)
@@ -715,6 +776,31 @@ class StudioApi:
         else:
             self.send_error(404, "Not found")
         return True
+
+
+    def receive_frame(self, hub):
+        if self.headers.get("Content-Type") != "application/octet-stream":
+            return send_json(self, {"error": "Expected application/octet-stream."}, 415)
+        try:
+            width = int(self.headers.get("X-Frame-Width", "0"))
+            height = int(self.headers.get("X-Frame-Height", "0"))
+            fps = float(self.headers.get("X-Frame-Rate", "30"))
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            return send_json(self, {"error": "Bad frame headers."}, 400)
+        if not (1 <= width <= MAX_WIDTH and 1 <= height <= MAX_HEIGHT and length == width * height * 4):
+            return send_json(self, {"error": "Frame size does not match its width and height."}, 400)
+        frame = bytearray(length)
+        view = memoryview(frame)
+        got = 0
+        while got < length:
+            n = self.rfile.readinto(view[got:])
+            if not n:
+                return send_json(self, {"error": "Frame cut short."}, 400)
+            got += n
+        if hub.video.active():
+            hub.video.submit(frame, width, height, fps if 1 <= fps <= 120 else 30.0)
+        send_json(self, {"ok": True, "active": hub.video.active()})
 
 
 class RemoteServer(http.server.ThreadingHTTPServer):
