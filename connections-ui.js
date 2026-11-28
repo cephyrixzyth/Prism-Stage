@@ -78,7 +78,7 @@ export function mountBridgeStatus(content, { bridge, settings, notify }) {
   details.append(dl, rest);
   content.append(state, remote, errors, details);
 
-  bridge.subscribe(({ available, info, remoteClients }) => {
+  bridge.subscribe(({ available, info, remoteClients, lead }) => {
     if (!available) {
       state.textContent = NOT_RUNNING;
       state.dataset.tone = 'warn';
@@ -87,7 +87,7 @@ export function mountBridgeStatus(content, { bridge, settings, notify }) {
       return;
     }
     state.dataset.tone = 'ok';
-    const parts = ['Bridge running'];
+    const parts = [lead === false ? 'Bridge running, but another studio tab is in charge of it' : 'Bridge running'];
     if (info.osc.enabled) parts.push('OSC on port ' + info.osc.port + ' (' + info.osc.received + ' messages received)');
     if (info.remote.enabled) parts.push(remoteClients + (remoteClients === 1 ? ' remote connected' : ' remotes connected'));
     parts.push(...syncParts(info.sync), ...videoParts(info.video));
@@ -163,6 +163,7 @@ export function mountLights(content, { settings, bridge, program, notify }) {
     identifyUntil = 0,
     timer = 0,
     sending = false,
+    lastTick = -1e9,
     lastError = '';
   const save = () => write(FIXTURES_KEY, fixtures);
 
@@ -332,8 +333,14 @@ export function mountLights(content, { settings, bridge, program, notify }) {
         const c = colours[Number(s.dataset.index)]?.[0] || [0, 0, 0];
         s.style.background = 'rgb(' + c.map((x) => Math.round(x)).join(',') + ')';
       }
-    if (!v['dmx.enabled'] || !bridge.available || sending) {
-      status.textContent = !v['dmx.enabled'] ? 'Sending is off.' : bridge.available ? '' : 'Bridge not running.';
+    if (!v['dmx.enabled'] || !bridge.available || bridge.lead === false || sending) {
+      status.textContent = !v['dmx.enabled']
+        ? 'Sending is off.'
+        : !bridge.available
+          ? 'Bridge not running.'
+          : bridge.lead === false
+            ? 'Another studio tab is sending the lights.'
+            : status.textContent;
       return;
     }
     sending = true;
@@ -349,14 +356,27 @@ export function mountLights(content, { settings, bridge, program, notify }) {
     }
     sending = false;
   }
+  // Lights follow the studio's frame clock, which keeps running (in a worker)
+  // while the studio window is hidden behind a full-screen output. The timer
+  // is a fallback for when no frames arrive; browsers slow it to about once a
+  // second in hidden windows.
+  function due(now) {
+    if (now - lastTick < 1000 / settings.get('dmx.fps') - 2) return false;
+    lastTick = now;
+    return true;
+  }
+  function frame(now = performance.now()) {
+    if (due(now)) tick();
+  }
   function schedule() {
     clearInterval(timer);
-    timer = setInterval(tick, 1000 / settings.get('dmx.fps'));
+    timer = setInterval(() => frame(performance.now()), 1000 / settings.get('dmx.fps'));
   }
   settings.subscribe((keys) => keys.includes('dmx.fps') && schedule());
   schedule();
   render();
   return {
+    frame,
     reload() {
       fixtures = sanitizeFixtures(read(FIXTURES_KEY, []));
       render();

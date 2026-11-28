@@ -385,8 +385,9 @@ class TempoSync:
     def configure(self, mode, player=0):
         mode = mode if mode in ("off", "link", "djlink") else "off"
         player = player if isinstance(player, int) and 0 <= player <= 6 else 0
-        if mode == self.mode and player == self.player and self.follower:
-            return
+        """Switches follower. Returns True when the follower changed."""
+        if mode == self.mode and player == self.player and (self.follower or mode == "off"):
+            return False
         self.stop()
         self.mode, self.player = mode, player
         if mode == "link":
@@ -396,8 +397,9 @@ class TempoSync:
                 self.follower = CarabinerClient(self._report, port=self.carabiner_port)
         elif mode == "djlink":
             self.follower = ProDjLinkFollower(self._report, player, port=self.djlink_port)
-        if self.follower and not self.follower.start():
-            pass
+        if self.follower:
+            self.follower.start()
+        return True
 
     def set_tempo(self, bpm):
         if self.mode == "link" and self.follower and hasattr(self.follower, "set_tempo"):
@@ -429,6 +431,6 @@ class TempoSync:
         if self.mode == "djlink" and f:
             now = time.monotonic()
             out["devices"] = sorted(
-                ({"player": d["player"], "name": d["name"], "bpm": d["bpm"]} for d in f.devices.values() if now - d["seen"] < 5),
+                ({"player": d["player"], "name": d["name"], "bpm": d["bpm"]} for d in list(f.devices.values()) if now - d["seen"] < 5),
                 key=lambda d: d["player"])
         return out

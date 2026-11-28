@@ -19,7 +19,7 @@ export function createVideoShare({ settings, bridge, program, fetchImpl = global
     sent = 0,
     failed = 0,
     lastError = '';
-  const enabled = () => bridge.available && SHARE_KEYS.some((k) => settings.get(k));
+  const enabled = () => bridge.available && bridge.lead !== false && SHARE_KEYS.some((k) => settings.get(k));
 
   function frame(now = performance.now()) {
     if (busy || !program?.width || !enabled()) return false;

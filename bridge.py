@@ -20,6 +20,7 @@ import ipaddress
 import json
 import pathlib
 import secrets
+import select
 import socket
 import struct
 import threading
@@ -359,6 +360,11 @@ class Hub:
         self.studio_seen = 0.0
         self.studio_streams = 0
         self.remote_streams = 0
+        # Every open studio event stream, oldest first. Only the oldest (the
+        # leader) receives commands, so a second studio tab does not take every
+        # cue twice or fight the first over the lights.
+        self.studio_tokens = []
+        self.studio_next = 0
         self.pin = "%06d" % secrets.randbelow(1000000)
         self.generated_pin = self.pin
         self.failures = {}
@@ -384,6 +390,30 @@ class Hub:
             self.tempo = report
             self.tempo_version += 1
             self.cond.notify_all()
+
+    @property
+    def leader(self):
+        return self.studio_tokens[0] if self.studio_tokens else None
+
+    def open_studio(self):
+        with self.cond:
+            self.studio_next += 1
+            token = self.studio_next
+            self.studio_tokens.append(token)
+            self.studio_streams = len(self.studio_tokens)
+            self.cond.notify_all()
+        return token
+
+    def close_studio(self, token):
+        with self.cond:
+            if token in self.studio_tokens:
+                self.studio_tokens.remove(token)
+            self.studio_streams = len(self.studio_tokens)
+            self.cond.notify_all()
+
+    def count_remote(self, delta):
+        with self.cond:
+            self.remote_streams = max(0, self.remote_streams + delta)
 
     def tempo_event(self):
         t = self.tempo
@@ -452,7 +482,13 @@ class Hub:
                 self.restart_osc()
         pin = cfg.get("pin")
         if isinstance(pin, str):
-            self.pin = pin if pin.isdigit() and 4 <= len(pin) <= 12 else self.generated_pin
+            new_pin = pin if pin.isdigit() and 4 <= len(pin) <= 12 else self.generated_pin
+            if new_pin != self.pin:
+                with self.cond:
+                    self.pin = new_pin
+                    self.failures.clear()
+                    # Phones signed in with the old PIN lose their live stream.
+                    self.cond.notify_all()
         remote = cfg.get("remote")
         if isinstance(remote, dict):
             port = remote.get("port")
@@ -469,9 +505,10 @@ class Hub:
             self.dmx["host"] = host if host == "" or valid_host(host) else ""
         sync = cfg.get("sync")
         if isinstance(sync, dict):
-            self.tempo_sync.configure(sync.get("mode"), sync.get("player") if isinstance(sync.get("player"), int) else 0)
-            with self.cond:
-                self.tempo = None
+            changed = self.tempo_sync.configure(sync.get("mode"), sync.get("player") if isinstance(sync.get("player"), int) else 0)
+            if changed:
+                with self.cond:
+                    self.tempo = None
         video = cfg.get("video")
         if isinstance(video, dict):
             self.video.configure(video)
@@ -517,6 +554,9 @@ class Hub:
             self.remote_server = None
             threading.Thread(target=server.shutdown, daemon=True).start()
             server.server_close()
+            with self.cond:
+                # Ends the live streams of phones on the old server.
+                self.cond.notify_all()
         self.remote["error"] = ""
         self.remote["addresses"] = []
         if not self.remote["enabled"] or self.closed:
@@ -536,17 +576,21 @@ class Hub:
         self.dmx_seq = (self.dmx_seq + 1) % 256
         if proto == "artnet" and not host:
             host = "255.255.255.255"
+        skipped = []
         try:
             for universe, data in universes:
                 if proto == "sacn":
                     if not 1 <= universe <= 63999:
+                        skipped.append(universe)
                         continue
                     packet = sacn_packet(universe, data, self.dmx_seq or 1)
                     self.out_sock.sendto(packet, (host or sacn_multicast(universe), SACN_PORT))
                 else:
                     self.out_sock.sendto(artnet_packet(universe, data, self.dmx_seq or 1), (host, ARTNET_PORT))
             self.dmx["frames"] += 1
-            self.dmx["error"] = ""
+            self.dmx["error"] = ("Lights: sACN universes run from 1 to 63999, so universe %s was not sent. "
+                                 "Renumber those lights or switch to Art-Net." % ", ".join(map(str, sorted(set(skipped))))
+                                 if skipped else "")
         except OSError as exc:
             self.dmx["error"] = "Lights: " + (exc.strerror or str(exc))
 
@@ -565,6 +609,8 @@ class Hub:
 
     def check_pin(self, ip, pin):
         now = time.time()
+        if len(self.failures) > 1024:
+            self.failures = {k: v for k, v in self.failures.items() if v[1] > now}
         fails, until = self.failures.get(ip, (0, 0))
         if until > now:
             return False
@@ -640,8 +686,22 @@ def read_json(handler, limit=65536):
         return None
 
 
-def stream(handler, hub, produce, keepalive=15.0, on_open=None, on_close=None):
-    """Server-sent events. produce(cursor) -> (events, cursor) under hub.cond."""
+def peer_gone(sock):
+    """True when the client closed its end. Event-stream clients never send
+    anything after the request, so a readable socket means end of file."""
+    try:
+        readable, _, _ = select.select([sock], [], [], 0)
+        return bool(readable) and sock.recv(1, socket.MSG_PEEK) == b""
+    except (OSError, ValueError):
+        return True
+
+
+def stream(handler, hub, produce, keepalive=15.0, on_open=None, on_close=None, alive=None, poll=0.5):
+    """Server-sent events. produce(cursor) -> (events, cursor) under hub.cond.
+
+    The stream ends when the hub closes, alive() turns false or the client
+    goes away. A closed client is noticed within `poll` seconds rather than at
+    the next keepalive, so a closed studio tab hands over the bridge quickly."""
     handler.send_response(200)
     handler.send_header("Content-Type", "text/event-stream")
     handler.send_header("Cache-Control", "no-store")
@@ -651,15 +711,22 @@ def stream(handler, hub, produce, keepalive=15.0, on_open=None, on_close=None):
     if on_open:
         on_open()
     cursor = None
+    sock = handler.connection
+    ok = lambda: not hub.closed and (alive is None or alive())
     try:
         handler.wfile.write(b"retry: 1500\n\n")
         handler.wfile.flush()
-        while not hub.closed:
+        while ok():
+            quiet_until = time.monotonic() + keepalive
             with hub.cond:
                 events, cursor = produce(cursor)
-                if not events:
-                    hub.cond.wait(keepalive)
+                while not events and ok() and time.monotonic() < quiet_until:
+                    hub.cond.wait(poll)
+                    if peer_gone(sock):
+                        return
                     events, cursor = produce(cursor)
+            if not ok():
+                break
             payload = b"".join(b"data: " + json.dumps(e).encode("utf-8") + b"\n\n" for e in events) or b": keepalive\n\n"
             handler.wfile.write(payload)
             handler.wfile.flush()
@@ -714,19 +781,27 @@ class StudioApi:
         elif method == "GET" and path == "/api/state":
             send_json(self, hub.state)
         elif method == "GET" and path == "/api/events":
+            token = []
             def produce(cursor):
                 if cursor is None:
-                    cursor = (hub.seq, hub.tempo_version)
-                items = [dict(c, kind="command") for s, c in hub.commands if s > cursor[0]]
+                    cursor = (hub.seq, hub.tempo_version, None)
+                lead = hub.leader == token[0]
+                items = []
+                if lead != cursor[2]:
+                    # Tells the tab whether it is the one in charge of the bridge.
+                    items.append({"kind": "role", "lead": lead, "studios": len(hub.studio_tokens)})
+                if lead:
+                    items += [dict(c, kind="command") for s, c in hub.commands if s > cursor[0]]
                 if hub.tempo_version != cursor[1]:
                     tempo = hub.tempo_event()
                     if tempo:
                         items.append(tempo)
-                return items, (hub.seq, hub.tempo_version)
+                return items, (hub.seq, hub.tempo_version, lead)
             def opened():
-                hub.studio_streams += 1
+                token.append(hub.open_studio())
             def closed():
-                hub.studio_streams -= 1
+                if token:
+                    hub.close_studio(token[0])
             stream(self, hub, produce, on_open=opened, on_close=closed)
         elif method == "POST" and path == "/api/state":
             data = read_json(self, 262144)
@@ -852,11 +927,15 @@ class RemoteHandler(http.server.BaseHTTPRequestHandler):
         if path == "/api/state":
             return send_json(self, hub.state)
         if path == "/api/stream":
+            server, pin = self.server, hub.pin
             def opened():
-                hub.remote_streams += 1
+                hub.count_remote(1)
             def closed():
-                hub.remote_streams -= 1
-            return stream(self, hub, state_stream(hub), on_open=opened, on_close=closed)
+                hub.count_remote(-1)
+            def alive():
+                # Turning the remote off or changing the PIN signs phones out.
+                return hub.remote_server is server and hub.pin == pin
+            return stream(self, hub, state_stream(hub), on_open=opened, on_close=closed, alive=alive)
         if path == "/api/preview.jpg":
             data = hub.preview
             if not data:

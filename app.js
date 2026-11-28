@@ -182,7 +182,7 @@ let modulated = false;
 let audioControls;
 const takes = createTakeScheduler();
 const marks = createSceneMarks();
-let marksUi, masterFx, textUi, hud, gamepad, bridge, videoShare, body;
+let marksUi, masterFx, textUi, hud, gamepad, bridge, videoShare, body, lights;
 let cueFadeSeconds = 0;
 // Media that finishes loading or seeking while paused needs one more program frame.
 onFrameRequest(() => {
@@ -1490,6 +1490,7 @@ function animate(stamp) {
     remote?.renderFrame();
     recording?.render();
     videoShare?.frame(stamp);
+    lights?.frame(performance.now());
     body?.tick(stamp);
     if (meterAge > 0.12) {
       warmNextCue();
@@ -1866,14 +1867,14 @@ function mountConnections() {
     before: 'connections',
   });
   mountBridgeStatus(status.content, { bridge, settings, notify });
-  const lights = addSettingsPanel(host, {
+  const lightsPanel = addSettingsPanel(host, {
     id: 'fixtures',
     title: 'Light fixtures',
     description:
       'Each light takes the average colour of its square on the picture. A strip takes evenly spaced pixels between its two ends. Universe numbers are sent as entered (Art-Net usually starts at 0, sACN at 1).',
     before: 'lights',
   });
-  mountLights(lights.content, { settings, bridge, program: preview, notify });
+  lights = mountLights(lightsPanel.content, { settings, bridge, program: preview, notify });
   const pj = addSettingsPanel(host, {
     id: 'projectors',
     title: 'Projectors (PJ-Link)',
