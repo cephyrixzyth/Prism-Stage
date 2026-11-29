@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const python = ['python3', 'python', 'py'].find((cmd) => !spawnSync(cmd, ['--version']).error);
+const python = ['python', 'python3', 'py'].find((cmd) => spawnSync(cmd, ['--version'], { timeout: 3000 }).status === 0);
 
 test('tempo followers and video outputs (Python)', { skip: !python && 'no Python' }, () => {
   const run = spawnSync(python, ['-m', 'unittest', 'tests/test_sync_video.py'], { cwd: root, encoding: 'utf8', timeout: 60000 });

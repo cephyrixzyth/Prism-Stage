@@ -288,6 +288,8 @@ export function mountLights(content, { settings, bridge, program, notify }) {
       const remove = button('Remove', 'text-button');
       remove.onclick = () => {
         fixtures.splice(i, 1);
+        if (identify === i) identify = -1;
+        else if (identify > i) identify--;
         selected = Math.min(selected, fixtures.length - 1);
         save();
         render();
@@ -343,15 +345,17 @@ export function mountLights(content, { settings, bridge, program, notify }) {
     });
   }
 
+  let sentUniverses = new Set();
+
   async function tick() {
     const v = settings.values();
     const visible = content.isConnected && content.offsetParent !== null;
     if (visible) drawMap();
-    if (!fixtures.length || !program?.width) return;
+    if ((!fixtures.length && !sentUniverses.size) || !program?.width) return;
     sctx.drawImage(program, 0, 0, sampler.width, sampler.height);
     const pixels = sctx.getImageData(0, 0, sampler.width, sampler.height).data;
     colours = smoothColours(colours, sampleFixtures(fixtures, pixels, sampler.width, sampler.height), v['dmx.smoothing']);
-    if (identify >= 0 && performance.now() > identifyUntil) identify = -1;
+    if (identify >= fixtures.length || (identify >= 0 && performance.now() > identifyUntil)) identify = -1;
     if (visible)
       for (const s of list.querySelectorAll('.cx-swatch')) {
         const c = colours[Number(s.dataset.index)]?.[0] || [0, 0, 0];
@@ -369,9 +373,15 @@ export function mountLights(content, { settings, bridge, program, notify }) {
     }
     sending = true;
     try {
-      const frame = encodeUniverses(buildUniverses(fixtures, colours, v['dmx.master'], identify));
-      const r = await bridge.post('/api/dmx', frame, 'application/octet-stream');
+      const universes = buildUniverses(fixtures, colours, v['dmx.master'], identify);
+      // Receivers can hold their last values after a universe stops arriving.
+      const activeUniverses = new Set(universes.keys());
+      for (const universe of sentUniverses) {
+        if (!universes.has(universe)) universes.set(universe, new Uint8Array(512));
+      }
+      const r = await bridge.post('/api/dmx', encodeUniverses(universes), 'application/octet-stream');
       const result = await r.json();
+      if (result.ok) sentUniverses = activeUniverses;
       status.textContent = result.ok ? 'Sending ' + v['dmx.fps'] + ' times a second.' : result.error;
       if (!result.ok && result.error !== lastError) notify(result.error);
       lastError = result.ok ? '' : result.error;

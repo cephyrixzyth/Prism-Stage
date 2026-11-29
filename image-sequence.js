@@ -95,7 +95,8 @@ export async function animatedImageToClip(file, progress) {
   try {
     await decoder.tracks.ready;
     const track = decoder.tracks.selectedTrack;
-    const count = Math.min(track.frameCount, SEQUENCE_LIMIT);
+    const count = track.frameCount;
+    if (count > SEQUENCE_LIMIT) throw new Error('An animated image can have up to ' + SEQUENCE_LIMIT + ' frames.');
     if (count < 2) throw new Error('That image has a single frame. Use Choose image for stills.');
     const first = (await decoder.decode({ frameIndex: 0 })).image;
     const [w, h] = fitSize(first.displayWidth, first.displayHeight);

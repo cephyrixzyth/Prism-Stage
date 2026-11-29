@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createOfflineAnalyser, fft, mixDown } from '../offline-audio.js';
 import { element, opusHead, vint } from '../webm-mux.js';
 import { cueStarts, formatTime, peaks } from '../cue-timeline.js';
-import { fitSize, naturalSort } from '../image-sequence.js';
+import { animatedImageToClip, fitSize, naturalSort, SEQUENCE_LIMIT } from '../image-sequence.js';
 
 test('fft finds a pure tone in its bin', () => {
   const n = 64,
@@ -55,4 +55,21 @@ test('image sequences sort by number and fit the encoder', () => {
   assert.deepEqual(naturalSort(['f10.png', 'f2.png', 'f1.png']), ['f1.png', 'f2.png', 'f10.png']);
   assert.deepEqual(fitSize(3841, 2161), [1920, 1080]);
   assert.deepEqual(fitSize(161, 121), [160, 120]);
+});
+
+test('oversized animated images are rejected before decoding frames', async () => {
+  const previous = globalThis.ImageDecoder;
+  let closed = false;
+  globalThis.ImageDecoder = class {
+    static async isTypeSupported() { return true; }
+    tracks = { ready: Promise.resolve(), selectedTrack: { frameCount: SEQUENCE_LIMIT + 1 } };
+    decode() { throw new Error('Unexpected frame decode'); }
+    close() { closed = true; }
+  };
+  try {
+    await assert.rejects(animatedImageToClip(new Blob([], { type: 'image/gif' })), /up to 3000 frames/);
+    assert.equal(closed, true);
+  } finally {
+    globalThis.ImageDecoder = previous;
+  }
 });

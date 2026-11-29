@@ -69,6 +69,17 @@ async function test() {
       const msg = await packet;
       assert.equal(msg.subarray(0, 8).toString('latin1'), 'Art-Net\0');
       assert.equal(msg.readUInt16BE(16), 512);
+      const cleared = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => { lights.off('message', onFrame); reject(new Error('No zero frame for removed fixture')); }, 5000);
+        function onFrame(frame) {
+          if (frame.length !== 530 || frame.readUInt16LE(14) !== 0 || frame.subarray(18).some(Boolean)) return;
+          clearTimeout(timeout);
+          lights.off('message', onFrame);
+          resolve();
+        }
+        lights.on('message', onFrame);
+      });
+      await Promise.all([cleared, p.click('#settings-fixtures button:has-text("Remove")')]);
       await p.uncheck('#setting-dmx-enabled');
     }
 
