@@ -7,7 +7,7 @@ import path from 'node:path';
 import http from 'node:http';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const python = ['python3', 'python', 'py'].find((cmd) => !spawnSync(cmd, ['--version']).error);
+const python = ['python', 'python3', 'py'].find((cmd) => spawnSync(cmd, ['--version'], { timeout: 3000 }).status === 0);
 
 function status(port, target) {
   return new Promise((resolve, reject) => {

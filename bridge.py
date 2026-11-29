@@ -247,10 +247,13 @@ def sacn_multicast(universe):
     return "239.255.%d.%d" % ((universe >> 8) & 0xFF, universe & 0xFF)
 
 
+MAX_DMX_UNIVERSES = 256  # Up to 128 active and 128 retired universes in one update.
+
+
 def parse_dmx_frame(body):
     """Studio frames: repeated [universe u16 BE][length u16 BE][data]."""
     out, i = [], 0
-    while i + 4 <= len(body) and len(out) < 64:
+    while i + 4 <= len(body) and len(out) < MAX_DMX_UNIVERSES:
         universe, length = struct.unpack(">HH", body[i:i + 4])
         i += 4
         if length > 512 or i + length > len(body):
@@ -662,6 +665,7 @@ class Hub:
         self.restart_osc()
         self.remote["enabled"] = False
         self.restart_remote()
+        self.out_sock.close()
         if self.dmx_sock:
             self.dmx_sock.close()
             self.dmx_sock = None
@@ -889,7 +893,7 @@ class StudioApi:
             if self.headers.get("Content-Type") != "application/octet-stream":
                 send_json(self, {"error": "Expected application/octet-stream."}, 415)
             else:
-                frame = parse_dmx_frame(read_body(self, 64 * 516) or b"\0")
+                frame = parse_dmx_frame(read_body(self, MAX_DMX_UNIVERSES * 516) or b"\0")
                 if frame is None:
                     send_json(self, {"error": "Malformed DMX frame."}, 400)
                 else:

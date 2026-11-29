@@ -9,10 +9,11 @@ import http from 'node:http';
 import dgram from 'node:dgram';
 import net from 'node:net';
 import crypto from 'node:crypto';
+import { once } from 'node:events';
 import { routeCommand, bridgeConfig, REMOTE_BLOCKED } from '../bridge-client.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const python = ['python3', 'python', 'py'].find((cmd) => !spawnSync(cmd, ['--version']).error);
+const python = ['python', 'python3', 'py'].find((cmd) => spawnSync(cmd, ['--version'], { timeout: 3000 }).status === 0);
 const free = () => 20000 + Math.floor(Math.random() * 30000);
 
 function request(port, target, { method = 'GET', headers = {}, body } = {}) {
@@ -30,6 +31,7 @@ function request(port, target, { method = 'GET', headers = {}, body } = {}) {
         resolve({ status: res.statusCode, json, text });
       });
     });
+    req.setTimeout(5000, () => req.destroy(new Error('Timed out requesting ' + target)));
     req.on('error', reject);
     if (body) req.write(body);
     req.end();
@@ -42,30 +44,6 @@ function osc(address, value) {
   f.writeFloatBE(value);
   return Buffer.concat([pad(Buffer.from(address)), pad(Buffer.from(',f')), f]);
 }
-// Reads server-sent events until `count` data lines arrive.
-function events(port, target, count) {
-  return new Promise((resolve, reject) => {
-    const got = [];
-    const req = http.get({ host: '127.0.0.1', port, path: target }, (res) => {
-      let buf = '';
-      res.on('data', (c) => {
-        buf += c;
-        for (let i; (i = buf.indexOf('\n\n')) >= 0; ) {
-          const block = buf.slice(0, i);
-          buf = buf.slice(i + 2);
-          const line = block.split('\n').find((l) => l.startsWith('data: '));
-          if (line) got.push(JSON.parse(line.slice(6)));
-          if (got.length >= count) {
-            req.destroy();
-            resolve(got);
-          }
-        }
-      });
-    });
-    req.on('error', (e) => (got.length >= count ? null : reject(e)));
-  });
-}
-
 async function launch() {
   const port = free();
   const server = spawn(python, ['launch.py', '--no-browser', '--port', String(port)], { cwd: root });
@@ -80,6 +58,7 @@ async function launch() {
 
 test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no Python' }, async () => {
   const { port, server } = await launch();
+  let stream, pj;
   const oscPort = free(),
     remotePort = free(),
     artnet = dgram.createSocket({ type: 'udp4', reuseAddr: true });
@@ -103,14 +82,22 @@ test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no 
     assert.equal(info.remote.error, '');
 
     // Commands from OSC, REST and the remote all reach the studio's stream.
-    const stream = events(port, '/api/events', 5);
-    await new Promise((r) => setTimeout(r, 300));
+    stream = openStream(port, '/api/events');
+    await until(() => stream.got.length === 1);
     const udp = dgram.createSocket('udp4');
-    await new Promise((r) => udp.send(osc('/prism/go', 1), oscPort, '127.0.0.1', r));
-    await new Promise((r) => udp.send(osc('/prism/macro/2', 0.25), oscPort, '127.0.0.1', r));
-    await new Promise((r) => udp.send(osc('/prism/go', 0), oscPort, '127.0.0.1', r)); // release: ignored
-    udp.close();
-    await new Promise((r) => setTimeout(r, 200));
+    try {
+      await new Promise((resolve) => udp.bind(0, '127.0.0.1', resolve));
+      const send = (address, value) => new Promise((resolve, reject) =>
+        udp.send(osc(address, value), oscPort, '127.0.0.1', (err) => err ? reject(err) : resolve()),
+      );
+      await send('/prism/go', 1);
+      await until(() => stream.got.length >= 2);
+      await send('/prism/macro/2', 0.25);
+      await until(() => stream.got.length >= 3);
+      await send('/prism/go', 0); // release: ignored
+    } finally {
+      udp.close();
+    }
     await request(port, '/api/command', { method: 'POST', headers: studio, body: JSON.stringify({ type: 'cue', index: 1 }) });
     const remote = await request(remotePort, '/api/command', {
       method: 'POST',
@@ -118,7 +105,9 @@ test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no 
       body: JSON.stringify({ type: 'set', target: 'look.dimmer', value: 0.5 }),
     });
     assert.equal(remote.status, 200);
-    const [role, ...got] = await stream;
+    await until(() => stream.got.length >= 5);
+    const [role, ...got] = stream.got;
+    stream.close();
     // The first studio stream is told it is in charge of the bridge.
     assert.equal(role.kind, 'role');
     assert.equal(role.lead, true);
@@ -143,30 +132,43 @@ test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no 
     assert.equal((await request(port, '/api/command', { method: 'POST', headers: studio, body: '{"type":"cue","index":-4}' })).status, 400);
 
     // Art-Net: one ArtDmx packet per universe to the chosen address.
-    const artPort = await new Promise((resolve) => artnet.bind(6454, '127.0.0.1', () => resolve(6454))).catch(() => 0);
-    if (artPort) {
-      const packet = new Promise((resolve) => artnet.once('message', resolve));
-      await request(port, '/api/config', { method: 'POST', headers: studio, body: JSON.stringify({ dmx: { protocol: 'artnet', host: '127.0.0.1' } }) });
-      const frame = Buffer.alloc(4 + 512);
-      frame.writeUInt16BE(3, 0);
-      frame.writeUInt16BE(512, 2);
-      frame[4] = 200;
-      const sent = await request(port, '/api/dmx', {
+    artnet.bind(6454, '127.0.0.2');
+    await once(artnet, 'listening', { signal: AbortSignal.timeout(5000) });
+    await request(port, '/api/config', { method: 'POST', headers: studio, body: JSON.stringify({ dmx: { protocol: 'artnet', host: '127.0.0.2' } }) });
+    const frame = Buffer.alloc(4 + 512);
+    frame.writeUInt16BE(3, 0);
+    frame.writeUInt16BE(512, 2);
+    frame[4] = 200;
+    const [[msg], sent] = await Promise.all([
+      once(artnet, 'message', { signal: AbortSignal.timeout(5000) }),
+      request(port, '/api/dmx', {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream', 'X-Prism-Bridge': '1' },
         body: frame,
-      });
-      assert.equal(sent.json.ok, true);
-      const msg = await packet;
-      assert.equal(msg.subarray(0, 8).toString('latin1'), 'Art-Net\0');
-      assert.equal(msg.readUInt16LE(8), 0x5000);
-      assert.equal(msg.readUInt16LE(14), 3);
-      assert.equal(msg.readUInt16BE(16), 512);
-      assert.equal(msg[18], 200);
-    }
+      }),
+    ]);
+    assert.equal(sent.json.ok, true);
+    assert.equal(msg.subarray(0, 8).toString('latin1'), 'Art-Net\0');
+    assert.equal(msg.readUInt16LE(8), 0x5000);
+    assert.equal(msg.readUInt16LE(14), 3);
+    assert.equal(msg.readUInt16BE(16), 512);
+    assert.equal(msg[18], 200);
+
+    const largePatch = Buffer.concat(Array.from({ length: 65 }, (_, universe) => {
+      const entry = Buffer.from(frame);
+      entry.writeUInt16BE(universe, 0);
+      return entry;
+    }));
+    const large = await request(port, '/api/dmx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Prism-Bridge': '1' },
+      body: largePatch,
+    });
+    assert.equal(large.status, 200);
+    assert.equal(large.json.ok, true);
 
     // PJ-Link with a password.
-    const pj = net.createServer((sock) => {
+    pj = net.createServer((sock) => {
       sock.write('PJLINK 1 00112233\r');
       sock.once('data', (d) => {
         const text = d.toString();
@@ -183,8 +185,9 @@ test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no 
     assert.deepEqual((await ask('secret', 'power')).json, { ok: true, reply: '1', message: 'On' });
     assert.equal((await ask('secret', 'shutterClose')).json.message, 'Done.');
     assert.equal((await ask('secret', 'selfDestruct')).json.ok, false);
-    pj.close();
   } finally {
+    pj?.close();
+    stream?.close();
     artnet.close();
     server.kill();
   }

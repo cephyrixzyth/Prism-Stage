@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import unittest
+from bridge import parse_dmx_frame
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
@@ -41,6 +42,13 @@ def free_port(kind=socket.SOCK_DGRAM):
     port = s.getsockname()[1]
     s.close()
     return port
+
+
+class DmxFrameTests(unittest.TestCase):
+    def test_full_patch_and_retired_universes(self):
+        frame = b"".join(i.to_bytes(2, "big") + b"\x02\x00" + bytes(512) for i in range(256))
+        self.assertEqual(len(parse_dmx_frame(frame)), 256)
+        self.assertIsNone(parse_dmx_frame(frame + frame[:516]))
 
 
 class ProDjLinkTests(unittest.TestCase):
@@ -79,13 +87,16 @@ class ProDjLinkTests(unittest.TestCase):
         follower = tempo_sync.ProDjLinkFollower(got.append, player=0, port=port, status_port=0)
         self.assertTrue(follower.start(), follower.error)
         try:
-            out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            out.sendto(beat_packet(player=3, bpm=124.0, beat_in_bar=2), ("127.0.0.1", port))
-            out.sendto(beat_packet(player=1, bpm=90.0, beat_in_bar=1), ("127.0.0.1", port))  # ignored: following 3
-            out.close()
-            deadline = time.time() + 2
-            while len(follower.devices) < 2 and time.time() < deadline:
-                time.sleep(0.02)
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as out:
+                out.bind(("127.0.0.1", 0))
+                # Exercise one packet at a time so the receiver can acknowledge
+                # it before the next packet or the sender closes.
+                for player, bpm, beat_in_bar in ((3, 124.0, 2), (1, 90.0, 1)):
+                    out.sendto(beat_packet(player=player, bpm=bpm, beat_in_bar=beat_in_bar), ("127.0.0.1", port))
+                    deadline = time.monotonic() + 2
+                    while player not in follower.devices and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertIn(player, follower.devices)
         finally:
             follower.stop()
         self.assertEqual(len(got), 1)
@@ -137,6 +148,12 @@ class FollowMasterTests(unittest.TestCase):
 
 
 class LightsAdapterTests(unittest.TestCase):
+    def test_hub_closes_default_output_socket(self):
+        from bridge import Hub
+        hub = Hub(4863)
+        hub.close()
+        self.assertEqual(hub.out_sock.fileno(), -1)
+
     def test_broadcast_for(self):
         import bridge
         self.assertEqual(bridge.broadcast_for(""), "255.255.255.255")
@@ -230,9 +247,13 @@ class LinkTests(unittest.TestCase):
     def test_carabiner_missing(self):
         client = tempo_sync.CarabinerClient(lambda r: None, port=free_port(socket.SOCK_STREAM))
         client.start()
-        time.sleep(0.3)
-        client.stop()
-        self.assertIn("Carabiner is not running", client.error)
+        try:
+            deadline = time.monotonic() + 3  # The connection attempt can take two seconds.
+            while not client.error and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertIn("Carabiner is not running", client.error)
+        finally:
+            client.stop()
 
     def test_linkpython(self):
         class Clock:
