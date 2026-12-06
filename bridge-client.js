@@ -69,65 +69,90 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
   let available = false,
     info = null,
     events = null,
-    lastState = '',
     remoteClients = 0,
-    stateTimer = 0,
-    infoTimer = 0,
-    previewAt = 0,
-    previewBusy = false,
-    // Whether the launcher put this tab in charge (the oldest open studio tab).
-    // Only that tab sends state, lights, video and tempo; null until it says.
+    infoRead = null,
+    infoVersion = 0,
+    // The launcher elects the oldest open studio tab.
     lead = null,
     studios = 0,
+    session = null,
     disposed = false;
   const listeners = new Set();
   const emit = () => listeners.forEach((fn) => fn(status()));
   const status = () => ({ available, info, remoteClients, lead, studios });
-  const post = (path, body, type = 'application/json') =>
-    fetchImpl(path, { method: 'POST', headers: { ...HEADERS, 'Content-Type': type }, body, keepalive: false });
+  const canSend = () => available && session?.configured && !disposed;
+  const post = (path, body, type = 'application/json', headers = {}, signal) =>
+    fetchImpl(path, { method: 'POST', headers: { ...HEADERS, 'Content-Type': type, ...headers }, body, keepalive: false, signal });
 
-  async function refreshInfo() {
-    const was = available;
+  function applyInfo(next) {
+    info = next;
+    available = info?.bridge === 1;
+    remoteClients = available ? Number(info.remoteClients) || 0 : 0;
+  }
+  function refreshInfo() {
+    if (disposed) return Promise.resolve(false);
+    if (!infoRead) infoRead = readInfo().finally(() => { infoRead = null; });
+    return infoRead;
+  }
+  async function readInfo() {
+    const version = infoVersion;
+    let next = null;
     try {
       const r = await fetchImpl('/api/info', { cache: 'no-store' });
-      if (!r.ok) throw new Error();
-      info = await r.json();
-      available = info?.bridge === 1;
-    } catch {
-      available = false;
-      info = null;
+      if (r.ok) next = await r.json();
+    } catch {}
+    if (!disposed && version === infoVersion) {
+      applyInfo(next);
+      if (available) {
+        connect();
+        pushConfig();
+      }
+      emit();
     }
-    // The launcher started (late) or restarted: it forgot the settings and the
-    // last state, so send both again.
-    if (available && !was && !disposed) {
-      lastState = '';
-      pushConfig();
-      connect();
-    }
-    emit();
     return available;
   }
   async function pushConfig() {
-    if (!available) return;
+    const current = session;
+    if (!available || disposed || !current?.configPending || current.configBusy) return;
+    current.configBusy = true;
+    current.configPending = false;
+    let next = null;
     try {
-      const r = await post('/api/config', JSON.stringify(bridgeConfig(settings.values())));
-      if (r.ok) info = await r.json();
+      const r = await post('/api/config', JSON.stringify(bridgeConfig(settings.values())), 'application/json',
+        { 'X-Prism-Studio': current.token, 'X-Prism-Config-Revision': String(++current.revision) }, current.abort.signal);
+      if (r.ok) next = await r.json();
     } catch {}
+    current.configBusy = false;
+    if (session !== current || disposed) return;
+    if (!next) {
+      current.configPending = true;
+      return; // Retry on the next successful info check.
+    }
+    current.configured = true;
+    infoVersion++;
+    applyInfo(next);
     emit();
+    // Several edits while a post was in flight need only the newest settings.
+    if (current.configPending) pushConfig();
+  }
+  function clearRole() {
+    session?.abort.abort();
+    session = null;
+    lead = null;
+    studios = 0;
   }
   function connect() {
     if (disposed || events || typeof EventSource === 'undefined') return;
-    events = new EventSource('/api/events');
-    events.onerror = () => {
-      // A closed stream (the launcher answered with an error) does not retry
-      // by itself; drop it so the next info check opens a new one.
-      if (events?.readyState === 2) {
-        events = null;
-        lead = null;
-        available = false;
-      }
+    const stream = (events = new EventSource('/api/events'));
+    stream.onerror = () => {
+      if (events !== stream || disposed) return;
+      // Reconnecting gets a new role even when this was the leader before.
+      clearRole();
+      if (stream.readyState === 2) events = null;
+      emit();
     };
-    events.onmessage = (e) => {
+    stream.onmessage = (e) => {
+      if (events !== stream || disposed) return;
       let msg;
       try {
         msg = JSON.parse(e.data);
@@ -138,45 +163,53 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
         const was = lead;
         lead = !!msg.lead;
         studios = Number(msg.studios) || 0;
-        if (lead) {
-          // A new launcher, or the tab in charge closed: catch up.
-          lastState = '';
+        if (lead && msg.token && session?.token !== msg.token) {
+          session?.abort.abort();
+          session = {
+            token: msg.token, abort: new AbortController(), revision: 0,
+            configured: false, configPending: true, configBusy: false,
+            lastState: '', stateBusy: false, previewAt: 0, previewBusy: false,
+          };
           pushConfig();
-        } else if (was !== false)
-          notify('Another studio tab is using the control bridge. Remote commands, lights and video sharing follow that tab.');
+        } else if (!lead) {
+          session?.abort.abort();
+          session = null;
+          if (was !== false) notify('Another studio tab is using the control bridge. Remote commands, lights and video sharing follow that tab.');
+        }
         emit();
         return;
       }
       if (msg?.kind === 'tempo') return onTempo(msg);
-      if (msg?.kind !== 'command') return;
+      if (msg?.kind !== 'command' || !lead) return;
       const error = onCommand(msg);
       if (error) notify('Remote: ' + error);
     };
   }
   async function sendState() {
-    if (!available || disposed || lead !== true) return;
-    let state;
+    if (!canSend()) return;
+    const current = session;
+    sendPreview(current);
+    if (current.stateBusy) return;
+    let text;
     try {
-      state = getState();
+      text = JSON.stringify(getState());
     } catch {
       return;
     }
-    const text = JSON.stringify(state);
-    if (text !== lastState) {
-      lastState = text;
-      try {
-        const r = await post('/api/state', text);
-        if (r.ok) remoteClients = (await r.json()).remoteClients || 0;
-      } catch {}
-    }
-    sendPreview();
+    if (text === current.lastState) return;
+    current.stateBusy = true;
+    try {
+      const r = await post('/api/state', text, 'application/json', {}, current.abort.signal);
+      if (r.ok) current.lastState = text;
+    } catch {}
+    current.stateBusy = false;
   }
-  function sendPreview() {
+  function sendPreview(current) {
     const fps = Number(settings.get('bridge.previewFps'));
     const now = performance.now();
-    if (!remoteClients || !fps || previewBusy || now - previewAt < 1000 / fps || !program?.width) return;
-    previewAt = now;
-    previewBusy = true;
+    if (!remoteClients || !fps || current.previewBusy || now - current.previewAt < 1000 / fps || !program?.width) return;
+    current.previewAt = now;
+    current.previewBusy = true;
     const c = document.createElement('canvas');
     c.width = 320;
     c.height = Math.max(1, Math.round((320 * program.height) / program.width));
@@ -184,9 +217,9 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
     c.toBlob(
       async (blob) => {
         try {
-          if (blob) await post('/api/preview', blob, 'image/jpeg');
+          if (blob && session === current && canSend()) await post('/api/preview', blob, 'image/jpeg', {}, current.abort.signal);
         } catch {}
-        previewBusy = false;
+        current.previewBusy = false;
       },
       'image/jpeg',
       0.6,
@@ -194,13 +227,15 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
   }
 
   const unsubscribe = settings.subscribe((keys) => {
-    if (keys.some((k) => CONFIG_KEYS.test(k))) pushConfig();
+    if (!session || !keys.some((k) => CONFIG_KEYS.test(k))) return;
+    session.configPending = true;
+    pushConfig();
   });
   // Keeps checking even when the launcher is not there yet, so a launcher
   // started (or restarted) after this page loads is picked up.
   refreshInfo();
-  stateTimer = setInterval(sendState, 200);
-  infoTimer = setInterval(refreshInfo, 2500);
+  const stateTimer = setInterval(sendState, 200);
+  const infoTimer = setInterval(refreshInfo, 2500);
 
   return {
     status,
@@ -213,18 +248,19 @@ export function createBridge({ settings, getState, onCommand, onTempo = () => {}
     post,
     // Tells the Link session about a tempo set here (tap or typed).
     sendTempo(bpm) {
-      if (available && lead === true) post('/api/tempo', JSON.stringify({ bpm })).catch(() => {});
+      if (canSend()) post('/api/tempo', JSON.stringify({ bpm }), 'application/json', {}, session.abort.signal).catch(() => {});
     },
     get available() {
       return available;
     },
     // True when this tab is in charge of lights, video and remote state.
     get lead() {
-      return available && lead === true;
+      return Boolean(canSend());
     },
     refresh: refreshInfo,
     dispose() {
       disposed = true;
+      clearRole();
       unsubscribe();
       clearInterval(stateTimer);
       clearInterval(infoTimer);

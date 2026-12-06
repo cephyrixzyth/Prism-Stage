@@ -48,7 +48,7 @@ export function createVideoShare({ settings, bridge, program, fetchImpl = global
     worker = null,
     workerUrl = '',
     useWorker = canUseWorker(fetchImpl);
-  const enabled = () => bridge.available && bridge.lead !== false && SHARE_KEYS.some((k) => settings.get(k));
+  const enabled = () => bridge.available && bridge.lead === true && SHARE_KEYS.some((k) => settings.get(k));
 
   function frame(now = performance.now()) {
     if (busy || !program?.width || !enabled()) return false;
@@ -132,7 +132,7 @@ export function createVideoShare({ settings, bridge, program, fetchImpl = global
     busy = true;
     createImageBitmap(program, { resizeWidth: width, resizeHeight: height, resizeQuality: 'low' })
       .then((bitmap) => {
-        if (!worker) {
+        if (!worker || !enabled()) {
           bitmap.close();
           busy = false;
           return;

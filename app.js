@@ -46,8 +46,8 @@ import { createTabPresence } from './tab-presence.js';
 import { createFrameClock } from './frame-clock.js';
 import { createTempoDetector } from './tempo-detect.js';
 import { mountAudioControls } from './audio-controls.js';
-import { createMidiClock } from './tempo-clock.js';
-import { cueFade, createTakeScheduler, quantizeDelay, shouldAdvance } from './cue-timing.js';
+import { audioTempoActive, createMidiClock } from './tempo-clock.js';
+import { cueFade, createTakeScheduler, shouldAdvance } from './cue-timing.js';
 import { cueOptionsEditor } from './cue-options.js';
 import { MARKS_KEY, autoPool, createSceneMarks } from './scene-marks.js';
 import { mountSceneMarks } from './scene-marks-ui.js';
@@ -93,6 +93,7 @@ const presence = createTabPresence();
 const frameClock = createFrameClock((stamp) => animate(stamp), {
   enabled: () => settings.get('playback.keepRendering'),
 });
+let ltcInput;
 const PAGE_KEY = 'prism-stage.page';
 const tempoDetector = createTempoDetector();
 let tempoCheck = 0;
@@ -275,32 +276,35 @@ function showObject() {
 }
 // Writes only when this tab has its own edits, so an untouched or stale tab
 // never replaces newer work saved from another tab.
-function persist(options) {
+function persist(options, { quiet = false } = {}) {
   clearTimeout(saveTimer);
-  if (!projection) return false;
-  try {
-    const result = autosave.save(JSON.stringify(showObject()), options);
+  if (!projection) return 'failed';
+  const failed = () => {
+    if (!quiet && !storageWarning) {
+      notify('Local storage is full or unavailable. Export the show to keep these changes.');
+      storageWarning = true;
+    }
+    syncRecovery();
+    return 'failed';
+  };
+  const finish = (result) => {
+    if (result === 'failed') return failed();
+    if (result === 'stale') return result;
     storageWarning = false;
-    if (result === 'saved-kept') {
-      notify(
-        'Another tab had saved a different version of this show. It was kept: use Restore previous to switch back.',
-      );
-    } else if (result === 'saved-lost') {
-      notify(
-        'Another tab had saved a different version of this show, and browser storage had no room to keep it. Check Settings › Storage & backup.',
-      );
+    if (result === 'saved-kept' && !quiet) {
+      notify('The previous saved version was kept. Use Restore previous to switch back.');
     }
     if (result !== 'clean') {
       savedElsewhereNoted = false;
       syncRecovery();
     }
-    return true;
+    return result;
+  };
+  try {
+    const result = autosave.save(JSON.stringify(showObject()), options);
+    return typeof result === 'string' ? finish(result) : result.then(finish, failed);
   } catch {
-    if (!storageWarning) {
-      notify('Local storage is full or unavailable. Export the show to keep these changes.');
-      storageWarning = true;
-    }
-    return false;
+    return failed();
   }
 }
 // Live moves (sliders, macros, MIDI) save after a longer pause, in idle time, so
@@ -329,37 +333,68 @@ function syncRecovery() {
 }
 // Opens a show from an example, a file, or the recovery copy. The saved show is
 // only replaced after the new one parses, and the displaced one is kept for recovery.
-async function openShow(raw, rev, { recovering = false } = {}) {
-  const previous = $('show-name').value.trim() || 'Studio session';
-  persist();
-  const show = await readShow(raw);
+async function openShow(raw, rev, recovery = null) {
   if (rev !== showRevision) return false;
-  const kept = autosave.keep(recovering ? 'restored' : 'replaced', { always: recovering });
-  if (
-    kept === 'failed' &&
-    !confirm(
-      'There is no room in browser storage to keep a recovery copy of \u201c' +
-        previous +
-        '\u201d. Replace it anyway? Choose Cancel, then Export show, to keep it.',
-    )
-  )
-    return false;
+  const show = await readShow(raw);
+  const recovering = recovery != null;
+  let kept = 'stale', previous;
+  while (rev === showRevision && kept === 'stale') {
+    previous = $('show-name').value.trim() || 'Studio session';
+    const current = JSON.stringify(showObject());
+    const isCurrent = () => rev === showRevision && current === JSON.stringify(showObject());
+    try {
+      const result = autosave.keep(recovering ? 'restored' : 'replaced', {
+        always: recovering,
+        current,
+        isCurrent,
+      });
+      kept = typeof result === 'string' ? result : await result;
+    } catch {
+      kept = 'failed';
+    }
+    if (rev !== showRevision) return false;
+    // Read live state again if it changed during the overflow transaction.
+    if (!isCurrent()) kept = 'stale';
+    else if (kept === 'stale') {
+      notify('Browser storage changed while opening the show. Open it again to continue.');
+      return false;
+    }
+  }
+  if (rev !== showRevision) return false;
+  if (kept === 'failed' || kept === 'conflict') {
+    const reason = kept === 'conflict'
+      ? 'A different saved show needs the recovery slot. Your unsaved edits to '
+      : 'Browser storage could not keep a recovery copy of ';
+    const name = '\u201c' + previous + '\u201d';
+    const message = kept === 'conflict'
+      ? reason + name + ' would be discarded.'
+      : reason + name + '.';
+    if (!confirm(message + ' Replace it anyway? Choose Cancel, then Export show, to keep it.'))
+      return false;
+  }
   applyShow(show);
-  if (recovering && kept !== 'kept') autosave.discardRecovery();
   autosave.touch();
-  const saved = persist({ force: true, edited: recovering });
+  const result = persist(
+    { force: true, edited: recovering, isCurrent: () => rev === showRevision },
+    { quiet: true },
+  );
+  const saved = typeof result === 'string' ? result : await result;
+  if (rev !== showRevision || saved === 'stale') return false;
+  if (recovering && kept === 'skipped' && saved === 'saved') autosave.discardRecovery(recovery);
   syncRecovery();
   notify(
     (recovering ? 'Restored ' : 'Opened ') +
       $('show-name').value +
       '.' +
-      (!saved
+      (saved === 'failed'
         ? ' It could not be saved in browser storage. Export the show to keep it.'
         : kept === 'kept' && !recovering
         ? ' \u201c' + previous + '\u201d was kept: use Restore previous to switch back.'
+        : saved === 'saved-kept' && !recovering
+        ? ' The previous saved version was kept. Use Restore previous to switch back.'
         : ''),
   );
-  return true;
+  return saved !== 'failed';
 }
 // Export: a show that uses local video clips is saved as a package with the
 // clips inside, so it opens elsewhere without relinking. Others stay plain JSON.
@@ -388,7 +423,7 @@ async function openPackage(file, rev) {
   notify('Opening the show package…');
   const { showText, clips, failed } = await unpackShow(file, (clip, hash) => storeClip(clip, hash));
   if (rev !== showRevision) return;
-  if (await openShow(showText, rev))
+  if (await openShow(showText, rev) && rev === showRevision)
     notify(
       'Opened ' + $('show-name').value + ' with ' + clips + (clips === 1 ? ' video clip.' : ' video clips.') +
         (failed.length ? ' Could not store: ' + failed.join('; ') : ''),
@@ -574,7 +609,7 @@ function takeCue(index, fade = state.fade, navigation = startNavigation(index), 
 }
 // Manual Go waits for the next beat or bar when Settings › Cues quantises Go;
 // a cue's pre-wait delays its take however it was triggered.
-function stepCue(direction, fade = state.fade, { manual = false } = {}) {
+function stepCue(direction, fade = state.fade, { manual = false, immediate = false } = {}) {
   // Use the warmed-up proposal so a shuffled show plays the cue that was prepared.
   const next =
     direction > 0 && prepared?.from === cueNavigation && prepared.navigation
@@ -582,14 +617,15 @@ function stepCue(direction, fade = state.fade, { manual = false } = {}) {
       : nextNavigation(cueNavigation, state.cues.length, state.cueOrder, direction);
   if (!next) return;
   const cue = state.cues[next.current];
-  const quantize = manual && direction > 0 ? settings.get('cues.quantize') : 'off';
-  const delay =
-    (direction > 0 ? (cue.preWait || 0) * 1000 : 0) +
-    quantizeDelay(local?.beatInfo(), quantize, settings.get('tempo.beatsPerBar'));
-  if (delay > 1) {
-    takes.schedule(() => takeCue(next.current, fade, next), delay, 'Cue ' + (next.current + 1));
-    updateCountdown();
-  } else takeCue(next.current, fade, next);
+  const take = () => takeCue(next.current, fade, next);
+  if (immediate) return take();
+  takes.scheduleCue(take, {
+    preWaitMs: direction > 0 ? (cue.preWait || 0) * 1000 : 0,
+    quantize: manual && direction > 0 ? settings.get('cues.quantize') : 'off',
+    getBeat: (stamp) => local?.beatInfo(stamp),
+    beatsPerBar: settings.get('tempo.beatsPerBar'),
+  }, 'Cue ' + (next.current + 1));
+  if (takes.pending) updateCountdown();
 }
 function syncSequence() {
   $('sequence').innerHTML =
@@ -917,10 +953,10 @@ function setControl(name, value) {
   syncParameters();
   changed({ live: true });
 }
-function cueAction(direction, fade) {
+function cueAction(direction, fade, immediate = false) {
   if (!state.cues.length) return notify('Add cues in the Cue list first.');
   if (!state.playing) togglePlay();
-  stepCue(direction, fade, { manual: true });
+  stepCue(direction, fade, { manual: true, immediate });
 }
 // Steps through the scene library in gallery order, wrapping at either end.
 // Autopilot passes its own fade; it then skips scenes marked "never auto-pick"
@@ -1157,7 +1193,7 @@ function bindFile(input, fn) {
     try {
       await fn(file, rev);
     } catch (e) {
-      notify(e.message);
+      if (rev === showRevision) notify(e.message);
     }
   });
 }
@@ -1247,7 +1283,7 @@ function bind() {
     $(id).onclick = () => {
       try {
         if (!state.playing) togglePlay();
-        stepCue(direction, id === 'cue-cut' ? 0 : state.fade, { manual: true });
+        stepCue(direction, id === 'cue-cut' ? 0 : state.fade, { manual: true, immediate: id === 'cue-cut' });
       } catch (e) {
         notify(e.message);
       }
@@ -1298,9 +1334,9 @@ function bind() {
     if (!copy) return syncRecovery();
     const rev = ++showRevision;
     try {
-      const raw = copy.raw ?? (await autosave.recoveryText());
+      const raw = copy.raw ?? (await autosave.recoveryText(copy));
       if (raw == null) throw new Error('The copy is no longer in browser storage.');
-      await openShow(raw, rev, { recovering: true });
+      await openShow(raw, rev, copy);
     } catch (e) {
       if (rev === showRevision) notify('The previous show could not be opened. ' + e.message);
     }
@@ -1356,6 +1392,7 @@ function bind() {
     saveLive(true);
     if (!e.persisted) {
       persist();
+      ltcInput?.stop();
       signal.dispose();
       mixer.dispose();
       remote?.dispose();
@@ -1377,7 +1414,7 @@ let last = 0,
   frameCount = 0;
 // Auto tempo: feed the audio energy every frame, re-estimate once a second.
 function followTempo(stamp, a) {
-  if (!settings.get('tempo.detect') || settings.get('tempo.source') === 'midi' || !state.playing) {
+  if (!audioTempoActive(settings.get('tempo.source'), settings.get('tempo.detect')) || !state.playing) {
     if (tempoCheck) {
       tempoDetector.reset();
       tempoCheck = 0;
@@ -1628,7 +1665,7 @@ async function start() {
       blackout,
       openOutput: () => projection.openSelected(),
       nextCue: (fade = state.fade) => cueAction(1, fade),
-      cutCue: () => cueAction(1, 0),
+      cutCue: () => cueAction(1, 0, true),
       prevCue: () => cueAction(-1, state.fade),
       takeCue(index) {
         if (index >= state.cues.length) return;
@@ -1657,7 +1694,7 @@ async function start() {
     fx: masterFx,
     notify,
   });
-  mountLtcInput($('cue-clock-state').parentElement, {
+  ltcInput = mountLtcInput($('cue-clock-state').parentElement, {
     receive: (clock) => showClock.receive(clock),
     arm() {
       const chase = $('cue-chase');

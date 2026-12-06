@@ -79,8 +79,23 @@ async function test() {
     await p.waitForTimeout(300);
     assert.equal(await p.textContent('#cue-note'), 'Wait for the drop');
     assert.match(await p.textContent('#cue-status'), /waiting for Go/);
+
+    // A Go can wait, while Cut next should cancel that wait and take immediately.
+    const nextCue = p.locator('.cue-row').nth(1);
+    await nextCue.locator('.cue-opts-toggle').click();
+    const preWait = nextCue.getByLabel('Pre-wait', { exact: false });
+    await preWait.fill('10');
+    await preWait.dispatchEvent('change');
+    await p.goto(url + '#settings');
+    await p.selectOption('#setting-cues-quantize', 'bar');
+    await p.goto(url + '#cues');
+    await p.click('#cue-next');
+    assert.match(await p.textContent('#cue-status'), /Cue 2 in/);
+    await p.click('#cue-cut');
+    assert.match(await p.textContent('#cue-status'), /^Cue 2 of/);
+    await p.waitForFunction(() => JSON.parse(localStorage.getItem('prism-stage.show.v1'))?.cues[1]?.preWait === 10);
     await p.reload();
-    await p.waitForSelector('.cue-opts-toggle.set');
+    await p.locator('.cue-opts-toggle.set').first().waitFor();
 
     // Master effects and text overlay paint without errors; Shift+X clears effects.
     await p.evaluate(() => {
@@ -111,6 +126,18 @@ async function test() {
     await p.goto(url + '#settings');
     for (const title of ['Master effects', 'Text and lyrics overlay', 'Audio analysis', 'Cues', 'Gamepad'])
       assert.ok(await p.locator('#settings-page h2, #settings-page h3', { hasText: title }).count(), title);
+
+    // A selected external clock suspends audio detection until Tap is active again.
+    await p.locator('#setting-tempo-detect').check();
+    await p.selectOption('#setting-tempo-source', 'link');
+    await p.goto(url + '#stage');
+    assert.equal(await p.locator('#tempo-detect').isDisabled(), true);
+    assert.equal(await p.locator('#tempo-detect').getAttribute('aria-pressed'), 'false');
+    await p.goto(url + '#settings');
+    await p.selectOption('#setting-tempo-source', 'tap');
+    await p.goto(url + '#stage');
+    assert.equal(await p.locator('#tempo-detect').isDisabled(), false);
+    assert.equal(await p.locator('#tempo-detect').getAttribute('aria-pressed'), 'true');
 
     // LTC follow row is in the show clock.
     await p.goto(url + '#cues');

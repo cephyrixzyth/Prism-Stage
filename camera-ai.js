@@ -104,18 +104,12 @@ export function createModelRunner(kind, onResult, { workerUrl = WORKER } = {}) {
   };
 }
 
-// Person mask for one camera or clip layer: a canvas whose alpha is 1 where a
-// person is. Asks for a new mask at most once per new video frame and eases
-// flicker over time. The mask trails the picture by one model run.
-export function createPersonMask({ maxRate = 30 } = {}) {
+function maskCanvas() {
   let canvas = null,
     ctx = null,
     image = null,
-    smooth = null,
-    ease = 0.35,
-    lastFrame = NaN,
-    lastRun = -1e9;
-  function write({ width: w, height: h, data }) {
+    smooth = null;
+  function write({ width: w, height: h, data }, ease) {
     if (!data || !w || !h) return;
     if (!canvas) {
       canvas = document.createElement('canvas');
@@ -138,8 +132,27 @@ export function createPersonMask({ maxRate = 30 } = {}) {
     }
     ctx.putImageData(image, 0, 0);
   }
+  return {
+    write,
+    get canvas() {
+      return canvas;
+    },
+    dispose() {
+      if (canvas) canvas.width = canvas.height = 1;
+      canvas = ctx = image = smooth = null;
+    },
+  };
+}
+
+// Person mask for one camera or clip layer. Live drawing can reuse the most
+// recent mask while the worker is still computing a newer one.
+export function createPersonMask({ maxRate = 30 } = {}) {
+  const mask = maskCanvas();
+  let ease = 0.35,
+    lastFrame = NaN,
+    lastRun = -1e9;
   const runner = createModelRunner('segment', (msg) => {
-    write(msg);
+    mask.write(msg, ease);
     // Draw again now the mask for this frame has arrived (also while paused).
     globalThis.dispatchEvent?.(new Event('prism-person-mask'));
   });
@@ -147,34 +160,133 @@ export function createPersonMask({ maxRate = 30 } = {}) {
     // Returns the mask canvas, or null while the model loads or before the first mask.
     update(source, now = performance.now(), smoothing = 0.35) {
       ease = smoothing;
-      if (!source) return canvas;
+      if (!source) return mask.canvas;
       const frame = frameOf(source);
       const still = typeof frame === 'string';
       // A still image needs one mask (again once the model is ready); a video a new one per frame.
-      const done = frame === lastFrame && (still ? Boolean(canvas) : frame >= 0);
+      const done = frame === lastFrame && (still ? Boolean(mask.canvas) : frame >= 0);
       if (!(done || now - lastRun < 1000 / maxRate - 1)) {
         if (runner.send(source, now)) {
           lastFrame = frame;
           lastRun = now;
         }
       }
-      return canvas;
+      return mask.canvas;
     },
     get ready() {
-      return runner.status === 'ready' && Boolean(canvas);
+      return runner.status === 'ready' && Boolean(mask.canvas);
     },
     get status() {
       const s = runner.status;
-      return s === 'ready' && !canvas ? 'loading' : s;
+      return s === 'ready' && !mask.canvas ? 'loading' : s;
     },
     get error() {
       return runner.error;
     },
     dispose() {
       runner.dispose();
-      if (canvas) canvas.width = canvas.height = 1;
-      canvas = ctx = image = smooth = null;
+      mask.dispose();
     },
+  };
+}
+
+// Offline renders have their own worker and smoothing history. Every decoded
+// frame gets a matching result before drawing, including the first frame.
+export function createOfflinePersonMask() {
+  const mask = maskCanvas(),
+    shrink = shrinker();
+  let worker = null,
+    pending = null,
+    id = 0;
+  const failed = (reason) => new Error('Person detection for the saved clip failed: ' + reason);
+  function dispose(reason = new Error('The offline person mask was closed.')) {
+    worker?.terminate();
+    worker = null;
+    pending?.finish(reason);
+    mask.dispose();
+  }
+  function start() {
+    const active = new Worker(WORKER, { type: 'module' });
+    active.onmessage = ({ data }) => {
+      if (worker !== active || !pending || data?.id !== pending.id) return;
+      if (data.type === 'error') pending.finish(failed(data.message));
+      else if (data.type === pending.type) pending.finish(null, data);
+    };
+    active.onerror = (event) => {
+      event.preventDefault();
+      if (worker === active) dispose(failed(event.message || 'worker error'));
+    };
+    active.onmessageerror = () => {
+      if (worker === active) dispose(failed('the worker response could not be read'));
+    };
+    worker = active;
+  }
+  function request(message, type, signal, transfer = []) {
+    return new Promise((resolve, reject) => {
+      const abort = () => finish(signal.reason);
+      const finish = (error, result) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+        pending = null;
+        if (error) reject(error);
+        else resolve(result);
+      };
+      const timer = setTimeout(() => finish(failed('the worker timed out')), 30000);
+      pending = { id: message.id, type, finish };
+      signal?.addEventListener('abort', abort, { once: true });
+      try {
+        signal?.throwIfAborted();
+        worker.postMessage(message, transfer);
+      } catch (error) {
+        finish(signal?.aborted ? signal.reason : failed(error.message));
+      }
+    });
+  }
+  return {
+    async update(video, elapsed, smoothing, signal) {
+      try {
+        signal?.throwIfAborted();
+        if (!worker) {
+          try {
+            start();
+          } catch (error) {
+            throw failed(error.message);
+          }
+          await request({ type: 'load', kind: 'segment' }, 'ready', signal);
+        }
+        signal?.throwIfAborted();
+        const active = worker;
+        const small = shrink(video);
+        if (!small) throw failed('the decoded frame is unavailable');
+        let bitmap;
+        try {
+          bitmap = await createImageBitmap(small);
+        } catch (error) {
+          throw failed(error.message);
+        }
+        try {
+          signal?.throwIfAborted();
+          if (!active || worker !== active) throw new Error('The offline person mask was closed.');
+          const result = await request(
+            { type: 'frame', id: ++id, stamp: elapsed * 1000, bitmap },
+            'mask',
+            signal,
+            [bitmap],
+          );
+          signal?.throwIfAborted();
+          if (!result.width || !result.height || result.data?.length !== result.width * result.height)
+            throw failed('the worker returned no person mask');
+          mask.write(result, smoothing);
+          return mask.canvas;
+        } finally {
+          bitmap.close();
+        }
+      } catch (error) {
+        dispose();
+        throw error;
+      }
+    },
+    dispose,
   };
 }
 

@@ -345,7 +345,7 @@ export function mountLights(content, { settings, bridge, program, notify }) {
     });
   }
 
-  let sentUniverses = new Set();
+  const sentUniverses = new Set();
 
   async function tick() {
     const v = settings.values();
@@ -361,12 +361,12 @@ export function mountLights(content, { settings, bridge, program, notify }) {
         const c = colours[Number(s.dataset.index)]?.[0] || [0, 0, 0];
         s.style.background = 'rgb(' + c.map((x) => Math.round(x)).join(',') + ')';
       }
-    if (!v['dmx.enabled'] || !bridge.available || bridge.lead === false || sending) {
+    if (!v['dmx.enabled'] || !bridge.available || !bridge.lead || sending) {
       status.textContent = !v['dmx.enabled']
         ? 'Sending is off.'
         : !bridge.available
           ? 'Bridge not running.'
-          : bridge.lead === false
+          : !bridge.lead
             ? 'Another studio tab is sending the lights.'
             : status.textContent;
       return;
@@ -376,12 +376,24 @@ export function mountLights(content, { settings, bridge, program, notify }) {
       const universes = buildUniverses(fixtures, colours, v['dmx.master'], identify);
       // Receivers can hold their last values after a universe stops arriving.
       const activeUniverses = new Set(universes.keys());
+      const retired = [];
       for (const universe of sentUniverses) {
-        if (!universes.has(universe)) universes.set(universe, new Uint8Array(512));
+        if (universes.size >= 256) break; // The bridge accepts up to 256 per frame.
+        if (activeUniverses.has(universe)) continue;
+        universes.set(universe, new Uint8Array(512));
+        retired.push(universe);
       }
       const r = await bridge.post('/api/dmx', encodeUniverses(universes), 'application/octet-stream');
       const result = await r.json();
-      if (result.ok) sentUniverses = activeUniverses;
+      const sent = new Set(result.sent ?? (result.ok ? universes.keys() : []));
+      for (const universe of activeUniverses) {
+        if (sent.has(universe)) sentUniverses.add(universe);
+      }
+      for (const universe of retired) {
+        sentUniverses.delete(universe);
+        // Failed clears stay queued behind the other retired universes.
+        if (!sent.has(universe)) sentUniverses.add(universe);
+      }
       status.textContent = result.ok ? 'Sending ' + v['dmx.fps'] + ' times a second.' : result.error;
       if (!result.ok && result.error !== lastError) notify(result.error);
       lastError = result.ok ? '' : result.error;

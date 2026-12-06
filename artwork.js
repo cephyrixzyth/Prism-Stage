@@ -263,7 +263,8 @@ export function createArtworkPlayer(canvas, descriptor, options = {}) {
   let content = canvas,
     ctx = outer;
   const slots = new Map();
-  let current;
+  let current,
+    preparingFrame = false;
   function update(next) {
     const incomingRatio = ASPECTS[next.model.aspect],
       w = canvas.width,
@@ -323,7 +324,7 @@ export function createArtworkPlayer(canvas, descriptor, options = {}) {
     for (const [id, slot] of staged) slots.set(id, slot);
     current = next;
   }
-  function renderAt(t, controls, audio) {
+  function renderAt(t, controls, audio, offlineFrames) {
     const { model, runtimes } = current;
     ctx.fillStyle = model.background;
     ctx.fillRect(0, 0, content.width, content.height);
@@ -333,7 +334,10 @@ export function createArtworkPlayer(canvas, descriptor, options = {}) {
       if (!slot) continue;
       const { surface: s, animated } = valuesFor(layer, runtimes[i].supported, t, audio);
       if (s.opacity <= 0) continue;
-      slot.player.render(t, controls, audio, animated, { inputCanvas: content });
+      slot.player.render(t, controls, audio, animated, {
+        inputCanvas: content,
+        offlineFrame: offlineFrames?.get(layer.id),
+      });
       ctx.save();
       ctx.globalAlpha = s.opacity;
       ctx.globalCompositeOperation =
@@ -364,14 +368,27 @@ export function createArtworkPlayer(canvas, descriptor, options = {}) {
     }
   }
   update(descriptor);
-  async function renderOfflineAt(t, c, a) {
-    const { model, runtimes } = current;
-    for (const [i, layer] of model.layers.entries()) {
-      const p = slots.get(layer.id)?.player;
-      if (p?.seekOffline)
-        await p.seekOffline(t, valuesFor(layer, runtimes[i].supported, t, a).animated);
+  async function renderOfflineAt(t, c, a, frameOptions) {
+    if (preparingFrame) throw new Error('This composition is already preparing an offline frame.');
+    const descriptor = current,
+      { model, runtimes } = descriptor,
+      frames = new Map();
+    preparingFrame = true;
+    try {
+      for (const [i, layer] of model.layers.entries()) {
+        frameOptions?.signal?.throwIfAborted();
+        const player = slots.get(layer.id)?.player;
+        if (player?.seekOffline) {
+          const { animated } = valuesFor(layer, runtimes[i].supported, t, a);
+          frames.set(layer.id, await player.seekOffline(t, animated, frameOptions));
+        }
+        if (current !== descriptor) throw new Error('The composition changed during offline rendering.');
+      }
+      frameOptions?.signal?.throwIfAborted();
+      renderAt(t, c, a, frames);
+    } finally {
+      preparingFrame = false;
     }
-    renderAt(t, c, a);
   }
   return {
     update,
@@ -389,6 +406,7 @@ export function createArtworkPlayer(canvas, descriptor, options = {}) {
     dispose() {
       for (const slot of slots.values()) slot.player.dispose?.();
       slots.clear();
+      current = null;
     },
   };
 }

@@ -4,7 +4,7 @@
 import { createMappedOutput } from './projection.js';
 import { icon } from './icons.js';
 import { ACTIONS, eventCode, keyLabel, lookFilter, tapTempo, typingTarget, SLIDER_KEYS } from './settings.js';
-import { beatInfo } from './tempo-clock.js';
+import { audioTempoActive, beatInfo } from './tempo-clock.js';
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -666,7 +666,8 @@ export function createLocalStage({
     speedOut.textContent = hudSpeed.textContent = speedText;
     bpmOut.textContent = (Math.round(values['tempo.bpm'] * 10) / 10) + ' BPM';
     autoBtn.setAttribute('aria-pressed', String(values['tempo.autopilot']));
-    detectBtn.setAttribute('aria-pressed', String(!!values['tempo.detect']));
+    detectBtn.disabled = !audioTempoActive(values['tempo.source'], true);
+    detectBtn.setAttribute('aria-pressed', String(audioTempoActive(values['tempo.source'], values['tempo.detect'])));
     tapBtn.title = 'Tap tempo' + shortcutFor('tap');
     autoBtn.title = 'Change scenes on the beat' + shortcutFor('autopilot');
     const d = Math.round(values['look.dimmer'] * 100);

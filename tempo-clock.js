@@ -1,6 +1,10 @@
 // Tempo helpers shared by the studio: beat/bar position for scenes and shaders,
 // and a MIDI clock (24 pulses per quarter note) follower.
 
+export function audioTempoActive(source, enabled) {
+  return source === 'tap' && enabled === true;
+}
+
 // Beat position at `now` (ms) for a tempo whose beat 0 started at `anchor` (ms).
 export function beatInfo(bpm, anchor, now, beatsPerBar = 4) {
   const beatMs = 60000 / Math.max(1, bpm);

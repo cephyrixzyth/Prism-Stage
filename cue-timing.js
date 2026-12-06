@@ -93,15 +93,27 @@ export function curveAt(curve, p) {
 // One pending take at a time; a newer Go replaces it.
 export function createTakeScheduler() {
   let pending = null;
+  function schedule(run, delayMs, label, now = performance.now()) {
+    pending = { run, at: now + delayMs, label };
+  }
   return {
-    schedule(run, delayMs, label, now = performance.now()) {
-      pending = { run, at: now + delayMs, label };
+    schedule,
+    scheduleCue(run, { preWaitMs = 0, quantize = 'off', getBeat, beatsPerBar = 4 }, label, now = performance.now()) {
+      pending = null;
+      function align(stamp) {
+        const delay = quantize === 'off' ? 0 : quantizeDelay(getBeat?.(stamp), quantize, beatsPerBar);
+        if (delay > 1) schedule(run, delay, label, stamp);
+        else run();
+      }
+      // Read the clock after pre-wait so tempo changes during the wait are respected.
+      if (preWaitMs > 1) schedule(align, preWaitMs, label, now);
+      else align(now);
     },
     tick(now = performance.now()) {
       if (!pending || now < pending.at) return false;
       const { run } = pending;
       pending = null;
-      run();
+      run(now);
       return true;
     },
     cancel() {

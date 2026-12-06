@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from bridge import parse_dmx_frame
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -160,6 +161,38 @@ class LightsAdapterTests(unittest.TestCase):
         self.assertEqual(bridge.broadcast_for("2.0.0.10"), "2.255.255.255")
         self.assertEqual(bridge.broadcast_for("10.1.2.3"), "10.255.255.255")
         self.assertEqual(bridge.broadcast_for("192.168.1.20"), "192.168.1.255")
+
+    def test_dmx_acknowledges_only_successful_universes_and_continues_after_errors(self):
+        import bridge
+
+        class OutputSocket:
+            unavailable = {2}
+
+            def __init__(self):
+                self.sent = []
+
+            def sendto(self, packet, target):
+                universe = packet[113] * 256 + packet[114]
+                if universe in self.unavailable:
+                    raise OSError("Simulated network failure for universe 2")
+                self.sent.append((universe, packet[-3:], target))
+
+        hub = bridge.Hub(4863)
+        self.addCleanup(hub.close)
+        hub.configure({"dmx": {"protocol": "sacn"}})
+        output = OutputSocket()
+        frame = [(0, b"abc"), (1, b"def"), (2, b"\0" * 512), (3, b"ghi")]
+        with patch.object(hub, "dmx_socket", return_value=(output, "")):
+            first = hub.send_dmx(frame)
+            self.assertEqual(output.sent, [(1, b"def", ("239.255.0.1", 5568)), (3, b"ghi", ("239.255.0.3", 5568))])
+            self.assertEqual(first["sent"], [1, 3])
+            self.assertFalse(first["ok"])
+            self.assertIn("universe 0", first["error"])
+            self.assertIn("network failure for universe 2", first["error"])
+            output.unavailable.clear()
+            second = hub.send_dmx([frame[2]])
+            self.assertEqual(output.sent[-1], (2, b"\0" * 3, ("239.255.0.2", 5568)))
+            self.assertEqual(second, {"ok": True, "error": "", "sent": [2]})
 
     def test_adapter_socket(self):
         import bridge

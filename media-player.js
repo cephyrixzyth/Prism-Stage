@@ -3,7 +3,7 @@ import { mediaTargets, validateMedia, videoTime } from './media-model.js';
 import { prepareImage, prepareClip, onClipStored, openClip, seekVideo } from './media-assets.js';
 import { keepCamera } from './media-camera.js';
 import { requestFrame } from './frame-request.js';
-import { createPersonMask, personEffect } from './camera-ai.js';
+import { createOfflinePersonMask, createPersonMask, personEffect } from './camera-ai.js';
 
 export async function prepareMedia(raw) {
   const s = validateMedia(raw);
@@ -97,7 +97,7 @@ function paint(ctx, w, h, s, source, t) {
   }
   ctx.restore();
 }
-export function createMediaPlayer(canvas, raw, initial) {
+export function createMediaPlayer(canvas, raw, initial, { offline = false } = {}) {
   const ctx = canvas.getContext('2d', { alpha: true });
   const scratch = document.createElement('canvas'),
     keyCtx = scratch.getContext('2d', { alpha: true, willReadFrequently: true });
@@ -113,12 +113,18 @@ export function createMediaPlayer(canvas, raw, initial) {
     settledTarget = NaN;
   let loading = Promise.resolve(),
     lastTime = 0,
-    person = null;
+    person = null,
+    offlinePerson = null,
+    preparingFrame = false;
   const personOut = document.createElement('canvas'),
-    personState = {};
+    personState = {},
+    offlinePersonState = {};
   const id = (o) =>
     o.source === 'image' ? o.image?.data : o.source === 'video' ? o.clip?.hash : o.source;
   function detach() {
+    offlinePerson?.dispose();
+    offlinePerson = null;
+    offlinePersonState.trail = null;
     clip?.dispose();
     clip = null;
     liveSeeking = false;
@@ -137,6 +143,7 @@ export function createMediaPlayer(canvas, raw, initial) {
     detach();
     error = '';
     if (s.source === 'camera') {
+      if (offline) return;
       live = document.createElement('video');
       live.muted = true;
       live.playsInline = true;
@@ -167,18 +174,17 @@ export function createMediaPlayer(canvas, raw, initial) {
       }
     }
     // The loaded image, poster or decoded clip replaces whatever the last paused frame drew.
-    if (!disposed && rev === generation) requestFrame();
+    if (!offline && !disposed && rev === generation) requestFrame();
   }
   loading = attach(initial);
   const maskArrived = () => {
     if (person && !disposed) requestFrame();
   };
-  globalThis.addEventListener?.('prism-person-mask', maskArrived);
-  const unsubscribe = onClipStored((e) => {
+  if (!offline) globalThis.addEventListener?.('prism-person-mask', maskArrived);
+  const unsubscribe = offline ? null : onClipStored((e) => {
     if (s.source === 'video' && s.clip?.hash === e.detail) loading = attach();
   });
-  function draw(time, animated) {
-    const p = withMotion(s, mediaTargets, animated);
+  function liveSource(p, time) {
     let source = null;
     if (p.source === 'image') source = prepared.image;
     if (p.source === 'video') {
@@ -222,6 +228,15 @@ export function createMediaPlayer(canvas, raw, initial) {
       person.dispose();
       person = null;
     }
+    return source;
+  }
+  function draw(time, animated, preparedFrame) {
+    if (preparedFrame && (preparedFrame.generation !== generation || preparedFrame.settings !== s))
+      throw new Error('The media layer changed during offline rendering.');
+    const p = preparedFrame?.motion ?? withMotion(s, mediaTargets, animated);
+    let source = preparedFrame ? preparedFrame.source : liveSource(p, time);
+    if (preparedFrame?.mask)
+      source = personEffect(personOut, source, preparedFrame.mask, p, offlinePersonState);
     const w = canvas.width,
       h = canvas.height;
     if (!p.chroma) {
@@ -240,20 +255,46 @@ export function createMediaPlayer(canvas, raw, initial) {
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(scratch, 0, 0, w, h);
   }
-  async function seekOffline(time) {
-    await loading;
-    if (disposed) throw new Error('The media player was closed.');
-    if (s.source === 'camera')
-      throw new Error(
-        'Live cameras need a live output. Disable this layer or choose a saved clip for offline rendering.',
-      );
-    if (s.source === 'video') {
-      if (!clip)
-        throw new Error(error || 'Choose or relink the video clip before exporting offline frames.');
-      await seekVideo(clip.video, videoTime(s, time));
+  async function seekOffline(time, animated, { elapsed = time, signal } = {}) {
+    if (preparingFrame) throw new Error('This media layer is already preparing an offline frame.');
+    const rev = generation, settings = s;
+    const checkCurrent = () => {
+      signal?.throwIfAborted();
+      if (disposed) throw new Error('The media player was closed.');
+      if (rev !== generation || settings !== s)
+        throw new Error('The media layer changed during offline rendering.');
+    };
+    preparingFrame = true;
+    try {
+      checkCurrent();
+      await loading;
+      checkCurrent();
+      const motion = withMotion(settings, mediaTargets, animated);
+      let source = null, mask = null;
+      if (motion.source === 'camera')
+        throw new Error(
+          'Live cameras need a live output. Disable this layer or choose a saved clip for offline rendering.',
+        );
+      if (motion.source === 'video') {
+        if (!clip || clip.video.readyState < 2)
+          throw new Error(error || 'Choose or relink the video clip before exporting offline frames.');
+        source = clip.video;
+        await seekVideo(source, videoTime(motion, time), signal);
+        checkCurrent();
+        if (motion.effect !== 'none') {
+          offlinePerson ||= createOfflinePersonMask();
+          mask = await offlinePerson.update(source, elapsed, 0.2 + motion.effectSoftness * 0.5, signal);
+          checkCurrent();
+        }
+      }
+      if (motion.source === 'image') {
+        source = prepared.image;
+        if (!source) throw new Error(error || 'Choose a local image before exporting offline frames.');
+      }
+      return { generation: rev, settings, motion, source, mask };
+    } finally {
+      preparingFrame = false;
     }
-    if (s.source === 'image' && !prepared.image)
-      throw new Error(error || 'Choose a local image before exporting offline frames.');
   }
   return {
     setSettings(next, given) {
@@ -262,14 +303,15 @@ export function createMediaPlayer(canvas, raw, initial) {
       if (prev.source !== s.source || id(prev) !== id(s) || prev.mediaRevision !== s.mediaRevision)
         loading = attach(given);
     },
-    render(time = 0, controls = {}, audio = {}, animated) {
+    render(time = 0, controls = {}, audio = {}, animated, { offlineFrame } = {}) {
       lastTime = time;
-      if (!disposed) draw(time, animated);
+      if (!disposed) draw(time, animated, offlineFrame);
     },
     seekOffline,
-    async renderOffline(time, controls, audio, animated) {
-      await seekOffline(time);
-      draw(time, animated);
+    async renderOffline(time, controls, audio, animated, frameOptions) {
+      const frame = await seekOffline(time, animated, frameOptions);
+      frameOptions?.signal?.throwIfAborted();
+      draw(time, animated, frame);
     },
     getTelemetry() {
       return {
@@ -282,7 +324,7 @@ export function createMediaPlayer(canvas, raw, initial) {
     dispose() {
       disposed = true;
       generation++;
-      unsubscribe();
+      unsubscribe?.();
       detach();
       globalThis.removeEventListener?.('prism-person-mask', maskArrived);
       person?.dispose();

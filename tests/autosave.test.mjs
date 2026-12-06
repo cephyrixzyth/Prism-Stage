@@ -24,6 +24,29 @@ let counter = 0;
 const tab = (storage, key = 'show') =>
   createAutosave(key, { storage, makeStamp: () => 'stamp-' + ++counter, describe: (raw) => raw });
 
+function deferredOverflow() {
+  const entries = new Map();
+  const writes = [];
+  return {
+    entries,
+    writes,
+    store: {
+      put: (key, raw) =>
+        new Promise((resolve, reject) => {
+          writes.push({
+            commit() {
+              entries.set(key, raw);
+              resolve();
+            },
+            reject,
+          });
+        }),
+      get: async (key) => entries.get(key),
+      delete: async (key) => void entries.delete(key),
+    },
+  };
+}
+
 test('an untouched tab never writes, even when it holds an older snapshot', () => {
   const storage = memoryStorage();
   const a = tab(storage),
@@ -139,21 +162,21 @@ test('a recovery copy too large for localStorage moves to the overflow store', a
   a.load();
   b.load();
   a.touch();
-  a.save('A'.repeat(100));
+  a.save('A'.repeat(125));
   b.touch();
   // b overwrites a's record, which no longer fits beside it in localStorage.
-  assert.equal(b.save('B'.repeat(150)), 'saved-kept');
+  assert.equal(await b.save('B'.repeat(120)), 'saved-kept');
   const copy = b.recovery();
   assert.equal(copy.raw, null);
   assert.equal(copy.where, 'overflow');
-  assert.equal(await b.recoveryText(), 'A'.repeat(100));
+  assert.equal(await b.recoveryText(), 'A'.repeat(125));
   b.discardRecovery();
   await Promise.resolve();
   assert.equal(b.recovery(), null);
   assert.equal(big.size, 0);
 });
 
-test('without an overflow store, a lost recovery copy is reported', () => {
+test('without a usable recovery store a stale save fails and leaves the earlier show', () => {
   const storage = memoryStorage(300);
   const a = createAutosave('show', { storage }),
     b = createAutosave('show', { storage });
@@ -162,5 +185,72 @@ test('without an overflow store, a lost recovery copy is reported', () => {
   a.touch();
   a.save('A'.repeat(100));
   b.touch();
-  assert.equal(b.save('B'.repeat(150)), 'saved-lost');
+  assert.equal(b.save('B'.repeat(150)), 'failed');
+  assert.equal(b.unsaved, true);
+  assert.equal(storage.getItem('show'), 'A'.repeat(100));
+});
+
+test('an overflow save keeps the primary intact until its recovery transaction commits', async () => {
+  const storage = memoryStorage(300);
+  const { store, writes } = deferredOverflow();
+  const make = () => createAutosave('show', { storage, overflow: store, makeStamp: () => 'stamp-' + ++counter });
+  const a = make(), b = make();
+  a.load();
+  b.load();
+  a.touch();
+  const original = 'A'.repeat(125);
+  assert.equal(a.save(original), 'saved');
+  b.touch();
+  const incoming = 'B'.repeat(120);
+  const pending = b.save(incoming);
+  assert.equal(storage.getItem('show'), original);
+  assert.equal(b.recovery(), null);
+  assert.equal(b.unsaved, true);
+  writes[0].commit();
+  assert.equal(await pending, 'saved-kept');
+  const refreshed = make();
+  assert.equal(refreshed.load(), incoming);
+  assert.equal(await refreshed.recoveryText(), original);
+});
+
+test('a rejected overflow save preserves the primary and the prior recovery copy', async () => {
+  const storage = memoryStorage(300);
+  const { store, writes } = deferredOverflow();
+  const make = () => createAutosave('show', { storage, overflow: store, makeStamp: () => 'stamp-' + ++counter });
+  const a = make(), b = make();
+  const original = 'A'.repeat(125);
+  a.load();
+  b.load();
+  a.touch();
+  a.save(original);
+  storage.setItem('show:recovery', 'older copy');
+  b.touch();
+  const pending = b.save('B'.repeat(145));
+  writes[0].reject(new Error('transaction aborted'));
+  assert.equal(await pending, 'failed');
+  assert.equal(b.unsaved, true);
+  assert.equal(storage.getItem('show'), original);
+  assert.equal(b.recovery().raw, 'older copy');
+});
+
+test('an overflow completion cannot publish a recovery copy after a newer save', async () => {
+  const storage = memoryStorage(300);
+  const { store, writes } = deferredOverflow();
+  const make = () => createAutosave('show', { storage, overflow: store, makeStamp: () => 'stamp-' + ++counter });
+  const a = make(), b = make(), c = make();
+  a.load();
+  b.load();
+  c.load();
+  a.touch();
+  a.save('A'.repeat(125));
+  b.touch();
+  c.touch();
+  const stale = b.save('B'.repeat(125));
+  const current = c.save('C'.repeat(125));
+  writes[1].commit();
+  assert.equal(await current, 'saved-kept');
+  writes[0].commit();
+  assert.equal(await stale, 'stale');
+  assert.equal(storage.getItem('show'), 'C'.repeat(125));
+  assert.equal(await c.recoveryText(), 'A'.repeat(125));
 });

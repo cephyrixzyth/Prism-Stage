@@ -15,7 +15,7 @@ async function test() {
   });
   const errors = [];
   const lights = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-  const lightPort = await new Promise((r) => lights.bind(6454, '127.0.0.1', () => r(6454))).catch(() => 0);
+  const lightPort = await new Promise((r) => lights.bind(6454, '127.0.0.2', () => r(6454))).catch(() => 0);
   const projector = net.createServer((s) => {
     s.write('PJLINK 0\r');
     s.once('data', (d) => s.end('%1' + String(d).slice(2, 6) + '=' + (String(d).trim().endsWith('?') ? '0' : 'OK') + '\r'));
@@ -50,6 +50,7 @@ async function test() {
     await r.waitForFunction(() => document.getElementById('scene').textContent !== '—');
     assert.equal(await r.textContent('#scene'), await p.evaluate(() => document.getElementById('scene-name').textContent));
 
+    await r.locator('#preview:not([hidden])').waitFor({ timeout: 15000 });
     await r.click('[data-act="blackout"]');
     await p.waitForFunction(() => document.getElementById('blackout').getAttribute('aria-pressed') === 'true');
     await r.locator('[data-act="blackout"][aria-pressed="true"]').waitFor();
@@ -57,16 +58,16 @@ async function test() {
     const before = await p.textContent('#scene-name');
     await r.click('[data-act="nextScene"]');
     await p.waitForFunction((b) => document.getElementById('scene-name').textContent !== b, before);
-    await r.locator('#preview:not([hidden])').waitFor({ timeout: 15000 });
 
     // Lights: one RGB fixture, sent to a local Art-Net listener.
-    await p.fill('#setting-dmx-host', '127.0.0.1');
+    await p.fill('#setting-dmx-host', '127.0.0.2');
     await p.press('#setting-dmx-host', 'Tab');
     await p.click('#settings-fixtures button:has-text("Add light")');
     if (lightPort) {
-      const packet = new Promise((resolve) => lights.once('message', resolve));
+      const { once } = require('node:events');
+      const packet = once(lights, 'message', { signal: AbortSignal.timeout(10000) });
       await p.check('#setting-dmx-enabled');
-      const msg = await packet;
+      const [msg] = await packet;
       assert.equal(msg.subarray(0, 8).toString('latin1'), 'Art-Net\0');
       assert.equal(msg.readUInt16BE(16), 512);
       const cleared = new Promise((resolve, reject) => {
@@ -83,6 +84,53 @@ async function test() {
       await p.uncheck('#setting-dmx-enabled');
     }
 
+    // A fixture on invalid sACN universe 0 must not hide successful output.
+    await p.selectOption('#setting-dmx-protocol', 'sacn');
+    await p.waitForFunction(async () => (await (await fetch('/api/info')).json()).dmx.protocol === 'sacn');
+    const fixtures = p.locator('#settings-fixtures');
+    for (let i = 0; i < 3; i++) {
+      await fixtures.getByRole('button', { name: 'Add light' }).click();
+      if (i) {
+        const universe = fixtures.locator('.cx-fixture').nth(i).locator('label').filter({ hasText: 'Universe' }).locator('input');
+        await universe.fill(String(i));
+        await universe.press('Tab');
+      }
+    }
+    const seen = [];
+    await p.route('**/api/dmx', async (route) => {
+      const body = route.request().postDataBuffer();
+      const universes = [];
+      for (let i = 0; i < body.length; ) {
+        universes.push(body.readUInt16BE(i));
+        i += 4 + body.readUInt16BE(i + 2);
+      }
+      if (seen.length === 0 || universes.join() !== seen.at(-1).join()) seen.push(universes);
+      const response = await route.fetch();
+      const result = await response.json();
+      if (universes.join() === '0,1,2' && removing && !simulatedFailure &&
+          !body.subarray(520, 1032).some(Boolean) && !body.subarray(1036).some(Boolean)) {
+        simulatedFailure = true;
+        result.sent = [1]; // Simulate a lost acknowledgment for one of two clears.
+      }
+      await route.fulfill({ response, json: result });
+    });
+    let removing = false, simulatedFailure = false;
+    const active = p.waitForResponse(async (res) => res.url().endsWith('/api/dmx') && (await res.json()).sent?.join() === '1,2');
+    await p.check('#setting-dmx-enabled');
+    await active;
+    removing = true;
+    const settled = p.waitForRequest((req) => req.url().endsWith('/api/dmx') && req.postDataBuffer().length === 516);
+    await fixtures.evaluate((panel) => {
+      const remove = () => [...panel.querySelectorAll('button')].filter((b) => b.textContent === 'Remove').at(-1).click();
+      remove();
+      remove();
+    });
+    await settled;
+    assert.equal(simulatedFailure, true);
+    assert.deepEqual(seen, [[0, 1, 2], [0, 2], [0]]);
+    await p.uncheck('#setting-dmx-enabled');
+    await p.unroute('**/api/dmx', undefined, { behavior: 'wait' });
+
     // Projector: status through PJ-Link.
     await p.click('#settings-projectors button:has-text("Add projector")');
     const row = p.locator('.cx-projector').first();
@@ -93,7 +141,27 @@ async function test() {
     await row.locator('button', { hasText: 'Status' }).click();
     await row.locator('output', { hasText: 'Standby' }).waitFor();
 
-    await p.uncheck('#setting-bridge-remoteEnabled');
+    // A fresh browser context starts with default rig settings.
+    const follower = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const followerConfig = [];
+    follower.on('request', (req) => { if (req.url().endsWith('/api/config')) followerConfig.push(req); });
+    follower.on('pageerror', (e) => errors.push('follower: ' + e.message));
+    await follower.goto(url + '#settings');
+    await follower.locator('#settings-bridge-status .cx-status', { hasText: 'another studio tab' }).waitFor();
+    await follower.fill('#setting-bridge-pin', '24680');
+    await follower.press('#setting-bridge-pin', 'Tab');
+    assert.equal(followerConfig.length, 0);
+    const config = await p.evaluate(async () => (await fetch('/api/info')).json());
+    assert.equal(config.remote.enabled, true);
+    assert.equal(config.pin, '13579');
+    assert.equal(config.dmx.protocol, 'sacn');
+
+    await p.close();
+    await follower.locator('#settings-bridge-status .cx-status', { hasNotText: 'another studio tab' }).waitFor();
+    await follower.waitForFunction(async () => {
+      const info = await (await fetch('/api/info')).json();
+      return info.pin === '24680' && !info.remote.enabled && info.dmx.protocol === 'artnet';
+    });
     assert.deepEqual(errors, []);
     console.log('connections smoke passed');
   } finally {
