@@ -4,7 +4,7 @@ Prism Stage is a local visual authoring, performance, and projection studio. Sta
 
 ## Docker and Unraid
 
-Run the browser studio with `docker run -d --name prism-stage -p 4863:4863 cephyrixzyth/prism-stage:latest`, then open port 4863. See [Docker and Unraid setup](docs/docker-unraid.md) for HTTPS, browser storage, and workstation integrations.
+Run the browser studio with `docker run -d --name prism-stage -p 4863:4863 ghcr.io/cephyrixzyth/prism-stage:latest`, then open port 4863. See [Docker and Unraid setup](docs/docker-unraid.md) for HTTPS, browser storage, and workstation integrations.
 
 ## Verification
 
