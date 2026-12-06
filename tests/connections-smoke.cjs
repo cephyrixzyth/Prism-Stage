@@ -119,7 +119,8 @@ async function test() {
     await p.check('#setting-dmx-enabled');
     await active;
     removing = true;
-    const settled = p.waitForRequest((req) => req.url().endsWith('/api/dmx') && req.postDataBuffer().length === 516);
+    const settled = p.waitForResponse((res) =>
+      res.url().endsWith('/api/dmx') && res.request().postDataBuffer().length === 516);
     await fixtures.evaluate((panel) => {
       const remove = () => [...panel.querySelectorAll('button')].filter((b) => b.textContent === 'Remove').at(-1).click();
       remove();
@@ -129,7 +130,7 @@ async function test() {
     assert.equal(simulatedFailure, true);
     assert.deepEqual(seen, [[0, 1, 2], [0, 2], [0]]);
     await p.uncheck('#setting-dmx-enabled');
-    await p.unroute('**/api/dmx', undefined, { behavior: 'wait' });
+    await p.unrouteAll({ behavior: 'wait' });
 
     // Projector: status through PJ-Link.
     await p.click('#settings-projectors button:has-text("Add projector")');
@@ -167,6 +168,8 @@ async function test() {
   } finally {
     lights.close();
     projector.close();
+    for (const context of browser.contexts())
+      for (const page of context.pages()) await page.unrouteAll({ behavior: 'ignoreErrors' });
     await browser.close();
   }
 }
