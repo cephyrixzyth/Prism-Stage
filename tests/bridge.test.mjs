@@ -10,16 +10,21 @@ import dgram from 'node:dgram';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import { once } from 'node:events';
-import { routeCommand, bridgeConfig, REMOTE_BLOCKED } from '../bridge-client.js';
+import { routeCommand, bridgeConfig, createBridge, REMOTE_BLOCKED } from '../bridge-client.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const python = ['python', 'python3', 'py'].find((cmd) => spawnSync(cmd, ['--version'], { timeout: 3000 }).status === 0);
 const free = () => 20000 + Math.floor(Math.random() * 30000);
 
-function request(port, target, { method = 'GET', headers = {}, body } = {}) {
-  return new Promise((resolve, reject) => {
+function request(port, target, options) {
+  return beginRequest(port, target, options).done;
+}
+
+function beginRequest(port, target, { method = 'GET', headers = {}, body, defer = false } = {}) {
+  let req;
+  const done = new Promise((resolve, reject) => {
     if (body) headers = { ...headers, 'Content-Length': Buffer.byteLength(body) };
-    const req = http.request({ host: '127.0.0.1', port, path: target, method, headers }, (res) => {
+    req = http.request({ host: '127.0.0.1', port, path: target, method, headers }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
@@ -33,11 +38,21 @@ function request(port, target, { method = 'GET', headers = {}, body } = {}) {
     });
     req.setTimeout(5000, () => req.destroy(new Error('Timed out requesting ' + target)));
     req.on('error', reject);
-    if (body) req.write(body);
-    req.end();
+    if (defer) {
+      req.flushHeaders();
+      req.write(body.slice(0, 1));
+    } else req.end(body);
   });
+  return { done, finish: () => req.end(body.slice(1)), abort: () => req.destroy() };
 }
 const studio = { 'Content-Type': 'application/json', 'X-Prism-Bridge': '1' };
+function configOptions(role, revision, config) {
+  return {
+    method: 'POST',
+    headers: { ...studio, 'X-Prism-Studio': role.token ?? '', 'X-Prism-Config-Revision': revision },
+    body: JSON.stringify(config),
+  };
+}
 function osc(address, value) {
   const pad = (b) => Buffer.concat([b, Buffer.alloc(4 - (b.length % 4))]);
   const f = Buffer.alloc(4);
@@ -74,16 +89,18 @@ test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no 
     });
     assert.equal(noHeader.status, 403);
 
+    // The first studio stream is in charge of bridge configuration.
+    stream = openStream(port, '/api/events');
+    await until(() => stream.got.length === 1);
+    const role = stream.got[0];
     const config = { osc: { enabled: true, port: oscPort }, remote: { enabled: true, port: remotePort }, pin: '2468' };
-    const info = (await request(port, '/api/config', { method: 'POST', headers: studio, body: JSON.stringify(config) })).json;
+    const info = (await request(port, '/api/config', configOptions(role, 1, config))).json;
     assert.equal(info.osc.enabled, true);
     assert.equal(info.osc.error, '');
     assert.equal(info.pin, '2468');
     assert.equal(info.remote.error, '');
 
     // Commands from OSC, REST and the remote all reach the studio's stream.
-    stream = openStream(port, '/api/events');
-    await until(() => stream.got.length === 1);
     const udp = dgram.createSocket('udp4');
     try {
       await new Promise((resolve) => udp.bind(0, '127.0.0.1', resolve));
@@ -106,8 +123,7 @@ test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no 
     });
     assert.equal(remote.status, 200);
     await until(() => stream.got.length >= 5);
-    const [role, ...got] = stream.got;
-    stream.close();
+    const [, ...got] = stream.got;
     // The first studio stream is told it is in charge of the bridge.
     assert.equal(role.kind, 'role');
     assert.equal(role.lead, true);
@@ -134,7 +150,7 @@ test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no 
     // Art-Net: one ArtDmx packet per universe to the chosen address.
     artnet.bind(6454, '127.0.0.2');
     await once(artnet, 'listening', { signal: AbortSignal.timeout(5000) });
-    await request(port, '/api/config', { method: 'POST', headers: studio, body: JSON.stringify({ dmx: { protocol: 'artnet', host: '127.0.0.2' } }) });
+    await request(port, '/api/config', configOptions(role, 2, { dmx: { protocol: 'artnet', host: '127.0.0.2' } }));
     const frame = Buffer.alloc(4 + 512);
     frame.writeUInt16BE(3, 0);
     frame.writeUInt16BE(512, 2);
@@ -154,18 +170,21 @@ test('bridge API, OSC, remote PIN, Art-Net and PJ-Link', { skip: !python && 'no 
     assert.equal(msg.readUInt16BE(16), 512);
     assert.equal(msg[18], 200);
 
-    const largePatch = Buffer.concat(Array.from({ length: 65 }, (_, universe) => {
-      const entry = Buffer.from(frame);
-      entry.writeUInt16BE(universe, 0);
-      return entry;
-    }));
-    const large = await request(port, '/api/dmx', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream', 'X-Prism-Bridge': '1' },
-      body: largePatch,
-    });
-    assert.equal(large.status, 200);
-    assert.equal(large.json.ok, true);
+    for (const count of [65, 256]) {
+      const largePatch = Buffer.concat(Array.from({ length: count }, (_, universe) => {
+        const entry = Buffer.from(frame);
+        entry.writeUInt16BE(universe, 0);
+        return entry;
+      }));
+      const large = await request(port, '/api/dmx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Prism-Bridge': '1' },
+        body: largePatch,
+      });
+      assert.equal(large.status, 200);
+      assert.equal(large.json.ok, true);
+      assert.equal(large.json.sent.length, count);
+    }
 
     // PJ-Link with a password.
     pj = net.createServer((sock) => {
@@ -275,10 +294,11 @@ test('one studio tab leads the bridge; PIN changes sign phones out; sACN univers
     await until(() => b.got.some((e) => e.kind === 'role' && e.lead));
     await send({ type: 'action', id: 'prevCue' });
     await until(() => b.got.some((e) => e.kind === 'command' && e.id === 'prevCue'));
-    b.close();
+    const leader = b.got.find((e) => e.kind === 'role' && e.lead);
 
     // A phone signed in with the old PIN loses its stream when the PIN changes.
-    const cfg = (body) => request(port, '/api/config', { method: 'POST', headers: studio, body: JSON.stringify(body) });
+    let revision = 0;
+    const cfg = (body) => request(port, '/api/config', configOptions(leader, ++revision, body));
     await cfg({ remote: { enabled: true, port: remotePort }, pin: '2468' });
     const phone = openStream(remotePort, '/api/stream?pin=2468');
     await new Promise((r) => setTimeout(r, 200));
@@ -300,7 +320,120 @@ test('one studio tab leads the bridge; PIN changes sign phones out; sACN univers
     });
     assert.equal(sent.json.ok, false);
     assert.match(sent.json.error, /universe 0/);
+    b.close();
   } finally {
     server.kill();
   }
+});
+
+test('only the elected studio can configure the bridge and stale writes cannot overwrite a handoff', { skip: !python && 'no Python' }, async () => {
+  const { port, server } = await launch();
+  const first = openStream(port, '/api/events');
+  let second, pending;
+  try {
+    await until(() => first.got.length);
+    second = openStream(port, '/api/events');
+    await until(() => second.got.length);
+    const a = first.got[0], b = second.got[0];
+    const config = (role, revision, value) => request(port, '/api/config', configOptions(role, revision, { pin: value }));
+    assert.equal((await config(a, 1, '2468')).json.pin, '2468');
+    assert.equal((await config(b, 1, '1357')).status, 403);
+    assert.equal((await config({}, 1, '1357')).status, 403);
+    assert.equal((await request(port, '/api/info')).json.pin, '2468');
+
+    pending = beginRequest(port, '/api/config', { ...configOptions(a, 2, { pin: '9876' }), defer: true });
+    first.close();
+    await until(() => second.got.some((e) => e.kind === 'role' && e.lead));
+    const elected = second.got.find((e) => e.kind === 'role' && e.lead);
+    assert.equal((await config(elected, 2, '5555')).json.pin, '5555');
+    pending.finish();
+    assert.equal((await pending.done).status, 403);
+    assert.equal((await config(elected, 1, '3333')).status, 409);
+    assert.equal((await request(port, '/api/info')).json.pin, '5555');
+  } finally {
+    pending?.abort();
+    if (pending) await pending.done.catch(() => {});
+    first.close();
+    second?.close();
+    server.kill();
+  }
+});
+
+test('studio waits for leadership, retries unchanged failed state, and previews when a phone joins', async (t) => {
+  const calls = [];
+  let stream, bridge, phones = 0, stateAttempts = 0, settingsChanged, resumeConfig;
+  let values = {}, delayConfig = false;
+  const previousEvents = globalThis.EventSource, previousDocument = globalThis.document;
+  globalThis.EventSource = class {
+    constructor() { stream = this; }
+    close() {}
+    role(lead, token) { this.onmessage({ data: JSON.stringify({ kind: 'role', lead, token, studios: 2 }) }); }
+  };
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => ({ drawImage() {} }),
+      toBlob: (result) => result(new Blob(['jpeg'], { type: 'image/jpeg' })),
+    }),
+  };
+  t.after(() => {
+    bridge?.dispose();
+    globalThis.EventSource = previousEvents;
+    globalThis.document = previousDocument;
+  });
+  const fetchImpl = async (path, options) => {
+    calls.push([path, options]);
+    if (path === '/api/config' && delayConfig)
+      await new Promise((resolve) => { resumeConfig = resolve; });
+    if (path === '/api/state' && ++stateAttempts === 1)
+      return new Response(null, { status: 503 });
+    return Response.json({ bridge: 1, remoteClients: phones, ok: true });
+  };
+  bridge = createBridge({
+    settings: {
+      values: () => values,
+      subscribe(fn) { settingsChanged = fn; return () => {}; },
+      get: () => '10',
+    },
+    getState: () => ({ scene: 'Tidal Knot' }),
+    onCommand: () => {},
+    program: { width: 640, height: 360 },
+    fetchImpl,
+  });
+  await until(() => stream);
+  stream.role(false, 'second-tab');
+  assert.equal(bridge.lead, false);
+  assert.deepEqual(calls.map(([path]) => path), ['/api/info'], 'a follower must never post default config');
+  stream.role(true, 'second-tab');
+  await until(() => stateAttempts === 2);
+  const config = calls.find(([path]) => path === '/api/config')[1];
+  assert.equal(config.headers['X-Prism-Studio'], 'second-tab');
+  assert.equal(calls.some(([path]) => path === '/api/preview'), false);
+
+  phones = 1;
+  await bridge.refresh();
+  await until(() => calls.some(([path]) => path === '/api/preview'));
+  assert.equal(bridge.status().remoteClients, 1);
+  assert.equal(stateAttempts, 2, 'phone polling does not republish unchanged state');
+
+  const configPosts = () => calls.filter(([path]) => path === '/api/config').map(([, req]) => req);
+  delayConfig = true;
+  for (const pin of ['3333', '4444', '5555']) {
+    values = { 'bridge.pin': pin };
+    settingsChanged(['bridge.pin']);
+  }
+  assert.equal(configPosts().length, 2, 'only one settings request is in flight');
+  delayConfig = false;
+  resumeConfig();
+  await until(() => configPosts().length === 3);
+  assert.deepEqual(configPosts().slice(1).map((r) => JSON.parse(r.body).pin), ['3333', '5555']);
+  assert.deepEqual(configPosts().map((r) => Number(r.headers['X-Prism-Config-Revision'])), [1, 2, 3]);
+
+  stream.onerror();
+  assert.equal(bridge.lead, false);
+  settingsChanged(['bridge.pin']);
+  assert.equal(configPosts().length, 3, 'a disconnected studio waits for its next election');
+  stream.role(true, 'reconnected-tab');
+  await until(() => configPosts().length === 4);
+  assert.equal(configPosts()[3].headers['X-Prism-Studio'], 'reconnected-tab');
+  assert.equal(configPosts()[3].headers['X-Prism-Config-Revision'], '1');
 });

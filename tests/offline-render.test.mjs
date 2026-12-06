@@ -4,6 +4,7 @@ import { createOfflineAnalyser, fft, mixDown } from '../offline-audio.js';
 import { element, opusHead, vint } from '../webm-mux.js';
 import { cueStarts, formatTime, peaks } from '../cue-timeline.js';
 import { animatedImageToClip, fitSize, naturalSort, SEQUENCE_LIMIT } from '../image-sequence.js';
+import { renderMusicVideo } from '../music-video.js';
 
 test('fft finds a pure tone in its bin', () => {
   const n = 64,
@@ -72,4 +73,79 @@ test('oversized animated images are rejected before decoding frames', async () =
   } finally {
     globalThis.ImageDecoder = previous;
   }
+});
+
+async function musicRender(t, { loop, duration = 1, from, to }) {
+  const drawn = [], video = [], audio = [];
+  const sampleRate = 48000;
+  const samples = Float32Array.from({ length: 3 * sampleRate }, (_, i) => i / (3 * sampleRate));
+  const replace = (name, value) => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else delete globalThis[name];
+    });
+  };
+  replace('document', { createElement: () => ({}) });
+  replace('VideoEncoder', class {
+    static async isConfigSupported() { return { supported: true }; }
+    configure() {}
+    encode(frame) { video.push(frame); }
+    flush() {}
+    close() {}
+  });
+  replace('AudioEncoder', class {
+    configure() {}
+    encode({ data, timestamp }) { audio.push([timestamp, data[0]]); }
+    flush() {}
+    close() {}
+  });
+  replace('VideoFrame', class {
+    constructor(canvas, { timestamp }) {
+      this.pixel = canvas.pixel;
+      this.timestamp = timestamp;
+    }
+    close() {}
+  });
+  replace('AudioData', class {
+    constructor({ data, timestamp }) { Object.assign(this, { data, timestamp }); }
+    close() {}
+  });
+  await renderMusicVideo({
+    prepare: async (model) => ({ model }),
+    makePlayer: (canvas) => ({
+      renderOfflineAt(time, controls, signal) {
+        drawn.push([time, signal.level]);
+        // A stateful engine changes the output on every draw, even when time is unchanged.
+        canvas.pixel = drawn.length;
+      },
+      dispose() {},
+    }),
+    model: { loop, duration },
+    width: 320,
+    fps: 2,
+    song: { duration: 3, numberOfChannels: 1, sampleRate, getChannelData: () => samples },
+    from,
+    to,
+  });
+  return { drawn, video, audio };
+}
+
+test('music renders wrap visual time while evaluating audio at the advancing song position', async (t) => {
+  const { drawn, video } = await musicRender(t, { loop: true, from: 0.75, to: 2.25 });
+  assert.deepEqual(drawn.map(([time]) => time), [0, 0.5, 0.75, 0.25, 0.75]);
+  assert.ok(drawn[4][1] > drawn[2][1] + 0.5);
+  assert.deepEqual(video.map((frame) => frame.timestamp), [750000, 1250000, 1750000]);
+});
+
+test('music renders Hold at a fractional composition end once while trimmed audio continues', async (t) => {
+  const { drawn, video, audio } = await musicRender(t, { loop: false, duration: 1.1, from: 1.7, to: 2.7 });
+  assert.deepEqual(drawn.map(([time]) => time), [0, 0.5, 1, 1.1]);
+  assert.ok(drawn[3][1] > 0.7 && drawn[3][1] < 0.74, 'terminal draw uses audio at 1.1 s');
+  assert.deepEqual(video.map((frame) => frame.pixel), [4, 4]);
+  assert.deepEqual(video.map((frame) => frame.timestamp), [1700000, 2200000]);
+  assert.equal(audio[0][0], 0);
+  assert.ok(audio[0][1] > 0.56 && audio.at(-1)[1] > 0.89);
+  assert.equal(audio.at(-1)[0], 980000);
 });

@@ -34,6 +34,15 @@ EXCLUDED_PREFIXES = (".git", "docs/history/")
 # Finder, Windows and editor metadata that copying to removable media creates.
 JUNK_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 ZIP_TIME = (2026, 1, 1, 0, 0, 0)
+EXECUTABLE_SUFFIXES = (".command", ".py")
+
+
+def executable(rel):
+    return rel.endswith(EXECUTABLE_SUFFIXES)
+
+
+def unix_script_bytes(source):
+    return source.read_bytes().replace(b"\r\n", b"\n")
 
 
 def is_junk(name):
@@ -91,9 +100,13 @@ def copy_studio(release, files):
     for rel in files:
         dest = staging / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(REPO / rel, dest)
-        if os.access(REPO / rel, os.X_OK) and rel.endswith((".command", ".py")):
+        source = REPO / rel
+        if executable(rel):
+            # A Windows checkout can contain CRLF even when the script's Git blob uses LF.
+            dest.write_bytes(unix_script_bytes(source))
             dest.chmod(0o755)
+        else:
+            shutil.copyfile(source, dest)
     # Swap only after the new copy is complete, so a failed build leaves the old one.
     if target.exists():
         target.rename(previous)
@@ -107,8 +120,8 @@ def write_zip(release, files):
     with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for rel in files:
             info = zipfile.ZipInfo(STUDIO + "/" + rel, ZIP_TIME)
-            executable = rel.endswith((".command", ".py"))
-            info.external_attr = ((0o755 if executable else 0o644) | 0o100000) << 16
+            info.create_system = 3  # Unix archive attributes, including when building on Windows.
+            info.external_attr = ((0o755 if executable(rel) else 0o644) | 0o100000) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             with open(release / STUDIO / rel, "rb") as handle:
                 archive.writestr(info, handle.read())
@@ -169,10 +182,12 @@ def check(release, files=None):
             if not (release / urllib.parse.unquote(parts.path)).exists():
                 problems.append(START + " links to a missing file: " + href)
     if files is not None:
-        # The shipped studio must be byte-identical to the Git checkout.
+        # The shipped studio matches the checkout, with LF line endings for executable scripts.
         for rel in files:
             shipped = release / STUDIO / rel
-            if not shipped.is_file() or sha256(shipped) != sha256(REPO / rel):
+            source = REPO / rel
+            expected = hashlib.sha256(unix_script_bytes(source)).hexdigest() if executable(rel) else sha256(source)
+            if not shipped.is_file() or sha256(shipped) != expected:
                 problems.append("prism-stage differs from Git: " + rel)
     zip_path = release / ZIP_NAME
     if zip_path.exists():

@@ -21,12 +21,15 @@ export function createAutosave(
     recoveryKey = key + ':recovery',
     recoveryMetaKey = key + ':recovery-meta';
   let known = null,
+    knownRaw = null,
     text = null,
     unsaved = false,
-    foreign = false;
-  const json = (k) => {
+    foreign = false,
+    saveRevision = 0,
+    recoveryRevision = 0;
+  const parse = (raw) => {
     try {
-      return JSON.parse(storage.getItem(k)) || null;
+      return JSON.parse(raw) || null;
     } catch {
       return null;
     }
@@ -38,38 +41,109 @@ export function createAutosave(
       return null;
     }
   };
-  let pendingOverflow = null;
-  function stash(raw, reason) {
-    if (get(recoveryKey) === raw) return 'kept';
+  const json = (k) => parse(get(k));
+  function overflowKey(meta) {
+    if (meta?.where !== 'overflow') return null;
+    // Existing recovery markers use the shared recovery key.
+    return typeof meta.id === 'string' && meta.id.startsWith(recoveryKey + ':')
+      ? meta.id
+      : recoveryKey;
+  }
+  function removeOverflow(id) {
+    if (!overflow || !id) return;
+    try {
+      Promise.resolve(overflow.delete(id)).catch(() => {});
+    } catch {}
+  }
+  function stash(raw, reason, isCurrent) {
+    const previous = get(recoveryKey);
+    const previousMeta = get(recoveryMetaKey);
+    const previousId = overflowKey(parse(previousMeta));
+    if (previous === raw && !previousId) return 'kept';
     const info = { savedAt: now(), reason, name: describe(raw) };
-    const meta = JSON.stringify(info);
-    for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      storage.setItem(recoveryMetaKey, JSON.stringify(info));
       try {
         storage.setItem(recoveryKey, raw);
-        storage.setItem(recoveryMetaKey, meta);
-        overflow?.delete(recoveryKey)?.catch?.(() => {});
-        return 'kept';
+      } catch (error) {
+        // A failed setItem leaves the old value intact.
+        if (previousMeta == null) storage.removeItem(recoveryMetaKey);
+        else storage.setItem(recoveryMetaKey, previousMeta);
+        throw error;
+      }
+      removeOverflow(previousId);
+      return 'kept';
+    } catch {
+      if (!overflow) return 'failed';
+    }
+    const revision = recoveryRevision;
+    return (async () => {
+      // A private key lets a failed or stale attempt leave the published copy alone.
+      const id = recoveryKey + ':' + makeStamp();
+      const stillCurrent = () =>
+        isCurrent() &&
+        revision === recoveryRevision &&
+        get(recoveryKey) === previous &&
+        get(recoveryMetaKey) === previousMeta;
+      try {
+        await overflow.put(id, raw);
       } catch {
-        // Make room by dropping the older recovery copy, then try once more.
+        return stillCurrent() ? 'failed' : 'stale';
+      }
+      if (!stillCurrent()) {
+        removeOverflow(id);
+        return 'stale';
+      }
+      try {
+        storage.setItem(recoveryMetaKey, JSON.stringify({ ...info, where: 'overflow', id }));
+      } catch {
+        removeOverflow(id);
+        return 'failed';
+      }
+      if (previous != null) {
         try {
           storage.removeItem(recoveryKey);
-          storage.removeItem(recoveryMetaKey);
         } catch {}
       }
+      removeOverflow(previousId);
+      return 'kept';
+    })();
+  }
+  function savedRecord() {
+    const raw = storage.getItem(key);
+    const metadata = storage.getItem(metaKey);
+    const meta = parse(metadata);
+    const stamp = meta?.stamp ?? null;
+    const displaced =
+      raw != null &&
+      (foreign ||
+        (stamp !== known && meta?.edited !== false) ||
+        (stamp === known && raw !== knownRaw));
+    return {
+      raw,
+      displaced,
+      edited: meta?.edited,
+      unchanged: () => get(key) === raw && get(metaKey) === metadata,
+    };
+  }
+  function commit(current, edited) {
+    const stamp = makeStamp();
+    storage.setItem(key, current);
+    try {
+      storage.setItem(metaKey, JSON.stringify({ stamp, savedAt: now(), edited }));
+      known = stamp;
+    } catch {
+      known = json(metaKey)?.stamp ?? null;
     }
-    if (overflow) {
-      // Too large for localStorage: keep it in IndexedDB and leave a small marker.
-      try {
-        storage.setItem(recoveryMetaKey, JSON.stringify({ ...info, where: 'overflow' }));
-        pendingOverflow = Promise.resolve(overflow.put(recoveryKey, raw)).catch(() => {
-          try {
-            storage.removeItem(recoveryMetaKey);
-          } catch {}
-        });
-        return 'kept';
-      } catch {}
-    }
-    return 'failed';
+    knownRaw = text = current;
+    unsaved = false;
+    foreign = false;
+  }
+  function recovery() {
+    const meta = json(recoveryMetaKey);
+    if (overflow && overflowKey(meta)) return { ...meta, raw: null };
+    const raw = get(recoveryKey);
+    return raw != null ? { ...meta, raw } : null;
   }
   return {
     key,
@@ -77,9 +151,10 @@ export function createAutosave(
     load() {
       const raw = get(key);
       known = json(metaKey)?.stamp ?? null;
-      text = raw;
+      knownRaw = text = raw;
       unsaved = false;
       foreign = false;
+      saveRevision++;
       return raw;
     },
     /** The saved record could not be opened: never overwrite it without keeping a copy. */
@@ -90,10 +165,12 @@ export function createAutosave(
     settle(current) {
       text = current;
       unsaved = false;
+      saveRevision++;
     },
     /** Record that the person changed something in this tab. */
     touch() {
       unsaved = true;
+      saveRevision++;
     },
     get unsaved() {
       return unsaved;
@@ -104,73 +181,70 @@ export function createAutosave(
     },
     /**
      * Save `current` if this tab has unsaved edits (or `force` is set).
-     * Returns 'clean' (nothing to do), 'saved', 'saved-kept' when a record
-     * from elsewhere was moved to recovery first, or 'saved-lost' when there was
-     * no room to keep it. Throws if storage is full.
+     * Ordinary localStorage writes complete synchronously. A recovery that
+     * needs IndexedDB returns a promise, with the same result after commit.
+     * 'failed' leaves both the previous record and the unsaved edits intact.
      */
-    save(current, { force = false, edited = true } = {}) {
+    save(current, { force = false, edited = true, isCurrent = () => true } = {}) {
+      if (!isCurrent()) return 'stale';
       if (!force && (!unsaved || current === text)) {
         if (current === text) unsaved = false;
         return 'clean';
       }
-      const meta = json(metaKey);
-      let kept = false,
-        lost = false;
-      // Only read the saved record back when it may belong to someone else:
-      // reading and comparing megabytes on every save costs frames.
-      if (foreign || ((meta?.stamp ?? null) !== known && meta?.edited !== false)) {
-        const stored = get(key);
-        if (stored != null && stored !== current) {
-          kept = stash(stored, foreign ? 'unreadable' : 'other-tab') === 'kept';
-          lost = !kept;
-        }
+      const record = savedRecord();
+      const revision = ++saveRevision;
+      if (!record.displaced || record.raw === current) {
+        commit(current, edited);
+        return 'saved';
       }
-      const stamp = makeStamp();
-      storage.setItem(key, current);
-      try {
-        storage.setItem(metaKey, JSON.stringify({ stamp, savedAt: now(), edited }));
-      } catch {}
-      known = stamp;
-      text = current;
-      unsaved = false;
-      foreign = false;
-      return kept ? 'saved-kept' : lost ? 'saved-lost' : 'saved';
+      const canCommit = () => isCurrent() && revision === saveRevision && record.unchanged();
+      const finish = (result) => {
+        if (result !== 'kept') return result;
+        if (!canCommit()) return 'stale';
+        commit(current, edited);
+        return 'saved-kept';
+      };
+      const kept = stash(record.raw, foreign ? 'unreadable' : 'other-tab', canCommit);
+      return typeof kept === 'string' ? finish(kept) : kept.then(finish);
     },
     /**
-     * Move the saved record to recovery before something replaces it.
+     * Keep the live text (when edited) or saved record before replacing it.
      * An unedited record (an example or file opened and not changed) is skipped
      * because it can be reopened, unless `always` is set.
-     * Returns 'kept', 'skipped', or 'failed'.
+     * With live text, save() handles an unreadable or other tab's record. A
+     * 'conflict' signals that this would leave live edits without a recovery copy.
      */
-    keep(reason, { always = false } = {}) {
-      const stored = get(key);
-      if (stored == null) return 'skipped';
-      if (!always && !foreign && json(metaKey)?.edited === false) return 'skipped';
-      return stash(stored, reason);
+    keep(reason, { always = false, current, isCurrent = () => true } = {}) {
+      if (!isCurrent()) return 'stale';
+      const record = savedRecord();
+      const liveEdited = current !== undefined && current !== text && current !== record.raw;
+      if (current !== undefined && record.displaced) return liveEdited ? 'conflict' : 'skipped';
+      const canCommit = () => isCurrent() && record.unchanged();
+      if (liveEdited) return stash(current, reason, canCommit);
+      if (record.raw == null || (!always && !record.displaced && record.edited === false))
+        return 'skipped';
+      return stash(record.raw, reason, canCommit);
     },
     /**
      * The recovery copy, if any: { raw, savedAt, reason, name }. A copy kept in
      * the overflow store has raw === null; read it with recoveryText().
      */
-    recovery() {
-      const raw = get(recoveryKey);
-      if (raw != null) return { ...json(recoveryMetaKey), raw };
-      const meta = json(recoveryMetaKey);
-      return overflow && meta?.where === 'overflow' ? { ...meta, raw: null } : null;
+    recovery,
+    async recoveryText(copy = recovery()) {
+      if (!copy) return null;
+      if (copy.raw != null) return copy.raw;
+      const id = overflowKey(copy);
+      return id && overflow ? (await overflow.get(id)) ?? null : null;
     },
-    async recoveryText() {
-      const raw = get(recoveryKey);
-      if (raw != null) return raw;
-      if (!overflow || json(recoveryMetaKey)?.where !== 'overflow') return null;
-      await pendingOverflow;
-      return (await overflow.get(recoveryKey)) ?? null;
-    },
-    discardRecovery() {
+    discardRecovery(expected) {
+      if (expected && JSON.stringify(recovery()) !== JSON.stringify(expected)) return;
+      const id = overflowKey(json(recoveryMetaKey));
+      recoveryRevision++;
       try {
         storage.removeItem(recoveryKey);
         storage.removeItem(recoveryMetaKey);
       } catch {}
-      overflow?.delete(recoveryKey)?.catch?.(() => {});
+      removeOverflow(id);
     },
   };
 }

@@ -46,3 +46,34 @@ test('curves and scheduler', () => {
   assert.equal(ran, 1);
   assert.equal(s.pending, false);
 });
+
+test('Go waits through pre-wait before quantizing against the current beat', () => {
+  const scheduler = createTakeScheduler();
+  const samples = [], takes = [];
+  scheduler.scheduleCue(() => takes.push('take'), {
+    preWaitMs: 250, quantize: 'beat', getBeat: (now) => {
+      samples.push(now);
+      return { bpm: 120, beatPhase: 0.5 };
+    },
+  }, 'Cue 2', 1000);
+  assert.equal(scheduler.tick(1249), false);
+  assert.deepEqual(samples, []);
+  scheduler.tick(1250);
+  assert.deepEqual(samples, [1250]);
+  assert.deepEqual(takes, []);
+  assert.equal(scheduler.tick(1499), false);
+  scheduler.tick(1500);
+  assert.deepEqual(takes, ['take']);
+});
+
+test('Go takes at pre-wait end if it lands on a beat, and a new Go cancels the old take', () => {
+  const scheduler = createTakeScheduler();
+  const taken = [];
+  scheduler.scheduleCue(() => taken.push('replaced'), { preWaitMs: 400 }, 'Cue 2', 1000);
+  scheduler.scheduleCue(() => taken.push('aligned'), {
+    preWaitMs: 250, quantize: 'beat', getBeat: () => ({ bpm: 120, beatPhase: 0 }),
+  }, 'Cue 3', 1000);
+  scheduler.tick(1250);
+  scheduler.tick(1500);
+  assert.deepEqual(taken, ['aligned']);
+});

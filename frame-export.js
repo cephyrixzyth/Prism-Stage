@@ -81,6 +81,7 @@ export async function renderSequence({
   name,
   progress,
   cancelled,
+  signal,
 }) {
   const count = Math.max(1, Math.ceil((to - from) * fps - 1e-9));
   if (count > 3600) throw new Error('A single render job can contain up to 3,600 frames.');
@@ -107,7 +108,7 @@ export async function renderSequence({
     let warm = 0;
     for (let t = 0; t < from - 1e-8; t = ++warm / fps) {
       if (cancelled()) throw new Error('Cancelled');
-      await player.renderOfflineAt(t, showControls, noAudio);
+      await player.renderOfflineAt(t, showControls, noAudio, { signal });
       if (warm % 5 === 0) {
         progress(0, count, 'Preparing simulation');
         await new Promise((r) => setTimeout(r, 0));
@@ -115,7 +116,7 @@ export async function renderSequence({
     }
     for (let i = 0; i < count; i++) {
       if (cancelled()) throw new Error('Cancelled');
-      await player.renderOfflineAt(from + i / fps, showControls, noAudio);
+      await player.renderOfflineAt(from + i / fps, showControls, noAudio, { signal });
       const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG encoder unavailable.');
       await zip.add(name + '-' + String(i + 1).padStart(5, '0') + '.png', blob);
@@ -167,10 +168,11 @@ export function mountRenderQueue(host, { getDraft, prepare, makePlayer }) {
         try {
           const progress = (n, total, p) => (job.info.textContent = p + ' ' + n + ' / ' + total);
           const cancelled = () => closed || job.cancel;
+          const signal = job.abort.signal;
           const blob =
             job.kind === 'music'
-              ? await renderMusicVideo({ ...job, prepare, makePlayer, analysis: analysisOptions(), progress, cancelled })
-              : await renderSequence({ ...job, prepare, makePlayer, progress, cancelled });
+              ? await renderMusicVideo({ ...job, prepare, makePlayer, analysis: analysisOptions(), progress, cancelled, signal })
+              : await renderSequence({ ...job, prepare, makePlayer, progress, cancelled, signal });
           if (closed) break;
           job.url = URL.createObjectURL(blob);
           const link = document.createElement('a');
@@ -242,6 +244,7 @@ export function mountRenderQueue(host, { getDraft, prepare, makePlayer }) {
         to,
         queued: true,
         cancel: false,
+        abort: new AbortController(),
       };
       job.row = document.createElement('li');
       job.info = document.createElement('span');
@@ -257,6 +260,7 @@ export function mountRenderQueue(host, { getDraft, prepare, makePlayer }) {
         } else {
           job.cancel = true;
           job.info.textContent = 'Cancelling…';
+          job.abort.abort(new Error('Cancelled'));
         }
       };
       job.row.append(
@@ -277,6 +281,7 @@ export function mountRenderQueue(host, { getDraft, prepare, makePlayer }) {
       closed = true;
       for (const job of jobs) {
         job.cancel = true;
+        job.abort.abort(new Error('Cancelled'));
         if (job.url) URL.revokeObjectURL(job.url);
       }
     },

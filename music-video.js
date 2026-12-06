@@ -4,7 +4,7 @@
 // depends on real-time playback, so a slow computer gives the same result.
 import { createOfflineAnalyser, mixDown } from './offline-audio.js';
 import { createWebmMuxer } from './webm-mux.js';
-import { frameSize } from './artwork.js';
+import { frameSize, sceneTime } from './artwork.js';
 
 export const MUSIC_VIDEO_LIMIT_SECONDS = 15 * 60;
 const SAMPLE_RATE = 48000;
@@ -53,7 +53,12 @@ export async function renderMusicVideo({
   controls = { intensity: 0.65, scale: 0.5, motion: 0.4, hue: 0 },
   progress = () => {},
   cancelled = () => false,
+  signal,
 }) {
+  const checkCancelled = () => {
+    signal?.throwIfAborted();
+    if (cancelled()) throw new Error('Cancelled');
+  };
   if (!musicVideoSupported()) throw new Error('This browser cannot encode video offline. Use Chrome or Edge.');
   if (!Number.isInteger(fps) || fps < 1 || fps > 60) throw new Error('Choose a frame rate between 1 and 60.');
   to = Math.min(to, song.duration);
@@ -62,6 +67,8 @@ export async function renderMusicVideo({
   const [w, h] = frameSize(width, ratio).map((n) => n - (n % 2));
   bitrate ||= Math.round(w * h * fps * 0.12);
   const { config, id } = await pickVideoCodec(w, h, fps, bitrate);
+  const descriptor = await prepare(model);
+  checkCancelled();
   const channels = Math.min(2, song.numberOfChannels);
   const muxer = createWebmMuxer({ video: { codec: id, width: w, height: h }, audio: { channels, sampleRate: SAMPLE_RATE } });
   let failure = null;
@@ -84,34 +91,51 @@ export async function renderMusicVideo({
   });
   audioEncoder.configure({ codec: 'opus', sampleRate: SAMPLE_RATE, numberOfChannels: channels, bitrate: 192000 });
 
-  const descriptor = await prepare(model);
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [w, h];
-  const player = makePlayer(canvas, descriptor, { offline: true });
-  const sample = createOfflineAnalyser(mixDown(song), song.sampleRate, analysis);
-  const count = Math.max(1, Math.round((to - from) * fps));
+  let player;
   try {
+    player = makePlayer(canvas, descriptor, { offline: true });
+    const sample = createOfflineAnalyser(mixDown(song), song.sampleRate, analysis);
+    const composition = descriptor.model;
+    const count = Math.max(1, Math.round((to - from) * fps));
+    let held = false;
+    async function drawAtSongTime(time) {
+      if (held) return;
+      const visualTime = sceneTime(time, composition);
+      held = !composition.loop && time >= composition.duration;
+      // Freeze the drawing at the composition end, including its audio-driven
+      // pixels and simulation history. The encoded song continues independently.
+      const elapsed = held ? composition.duration : time;
+      await player.renderOfflineAt(visualTime, controls, sample(elapsed), { elapsed, signal });
+    }
     // Simulations and feedback carry history: evolve them from the song's start.
-    const warmFrames = Math.round(from * fps);
-    for (let i = 0; i < warmFrames; i++) {
-      if (cancelled()) throw new Error('Cancelled');
-      const t = i / fps;
-      await player.renderOfflineAt(t, controls, sample(t));
+    for (let i = 0; !held && i / fps < from - 1e-8; i++) {
+      checkCancelled();
+      await drawAtSongTime(i / fps);
       if (i % 10 === 0) {
         progress(0, count, 'Preparing');
         await new Promise((r) => setTimeout(r, 0));
       }
     }
     for (let i = 0; i < count; i++) {
-      if (cancelled()) throw new Error('Cancelled');
+      checkCancelled();
       if (failure) throw failure;
       const t = from + i / fps;
-      await player.renderOfflineAt(t, controls, sample(t));
+      await drawAtSongTime(t);
+      checkCancelled();
       const frame = new VideoFrame(canvas, { timestamp: Math.round(t * 1e6), duration: Math.round(1e6 / fps) });
-      videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
-      frame.close();
+      try {
+        videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+      } finally {
+        frame.close();
+      }
       // Keep the encoder queue short so memory stays bounded.
-      while (videoEncoder.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 2));
+      while (videoEncoder.encodeQueueSize > 4) {
+        checkCancelled();
+        if (failure) throw failure;
+        await new Promise((r) => setTimeout(r, 2));
+      }
       progress(i + 1, count, 'Rendering');
       if (i % 3 === 0) await new Promise((r) => setTimeout(r, 0));
     }
@@ -122,7 +146,7 @@ export async function renderMusicVideo({
       step = 960;
     const data = Array.from({ length: channels }, (_, c) => song.getChannelData(c));
     for (let s = start; s < end; s += step) {
-      if (cancelled()) throw new Error('Cancelled');
+      checkCancelled();
       const n = Math.min(step, end - s);
       const planar = new Float32Array(n * channels);
       for (let c = 0; c < channels; c++) planar.set(data[c].subarray(s, s + n), c * n);
@@ -142,10 +166,11 @@ export async function renderMusicVideo({
       }
     }
     await audioEncoder.flush();
+    checkCancelled();
     if (failure) throw failure;
     return muxer.finish((to - from) * 1000);
   } finally {
-    player.dispose();
+    player?.dispose();
     canvas.width = 1;
     if (videoEncoder.state !== 'closed') videoEncoder.close();
     if (audioEncoder.state !== 'closed') audioEncoder.close();

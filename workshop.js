@@ -124,7 +124,7 @@ export function createWorkshop({
     lastStamp = 0,
     raf = 0;
   let sleeping = false;
-  let stillToken = 0,
+  let stillAbort = null,
     renderingStill = false;
   let ready = false,
     revision = 0,
@@ -176,10 +176,16 @@ export function createWorkshop({
     clearTimeout(persistTimer);
     if (!draft) return;
     if (edited) drafts.touch();
+    const failed = () => state('Draft storage unavailable. Use Export artwork.');
+    const finish = (result) => {
+      if (result === 'failed') failed();
+    };
     try {
-      drafts.save(JSON.stringify(data()));
+      const result = drafts.save(JSON.stringify(data()));
+      if (typeof result === 'string') finish(result);
+      else result.then(finish, failed);
     } catch {
-      state('Draft storage unavailable. Use Export artwork.');
+      failed();
     }
   }
   function change(fn, key = '', opts = {}) {
@@ -747,12 +753,14 @@ export function createWorkshop({
   }
   async function exportStill() {
     if (!ready || renderingStill) return;
-    const token = ++stillToken,
+    const controller = new AbortController(),
+      { signal } = controller,
       descriptor = prepared,
       at = time,
       name = safeName(draft.name);
     const out = document.createElement('canvas');
     [out.width, out.height] = frameSize(+q('size').value, getRatio());
+    stillAbort = controller;
     renderingStill = true;
     q('cancel-still').hidden = false;
     syncButtons();
@@ -760,23 +768,24 @@ export function createWorkshop({
     try {
       renderer = createArtworkPlayer(out, descriptor, { offline: true });
       const history = descriptor.model.layers.some(
-        (l) => l.enabled && ['reaction', 'milk', 'shader', 'library', 'kinetics'].includes(l.engine),
+        (l) => l.enabled && (['reaction', 'milk', 'shader', 'library', 'kinetics'].includes(l.engine) ||
+          (l.engine === 'media' && l.settings.source === 'video' && l.settings.effect !== 'none')),
       );
       if (history) {
         for (let i = 0; i / 24 < at; i++) {
-          if (token !== stillToken) throw new Error('Still cancelled.');
-          await renderer.renderOfflineAt(i / 24, DEFAULTS, sample(i / 24));
+          signal.throwIfAborted();
+          await renderer.renderOfflineAt(i / 24, DEFAULTS, sample(i / 24), { signal });
           if (i % 4 === 0) {
             state('Preparing still · ' + Math.round((100 * i) / (24 * at)) + '%');
             await new Promise((r) => setTimeout(r, 0));
           }
         }
       }
-      if (token !== stillToken) throw new Error('Still cancelled.');
-      await renderer.renderOfflineAt(at, DEFAULTS, sample(at));
+      signal.throwIfAborted();
+      await renderer.renderOfflineAt(at, DEFAULTS, sample(at), { signal });
       const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('PNG export failed.');
-      if (token !== stillToken) throw new Error('Still cancelled.');
+      signal.throwIfAborted();
       download(blob, name + '.png');
       state('Still exported');
     } catch (e) {
@@ -784,13 +793,14 @@ export function createWorkshop({
     } finally {
       renderer?.dispose();
       out.width = 1;
+      stillAbort = null;
       renderingStill = false;
       q('cancel-still').hidden = true;
       syncButtons();
     }
   }
   q('cancel-still').onclick = () => {
-    stillToken++;
+    stillAbort?.abort(new Error('Still cancelled.'));
   };
   q('snapshot').onclick = () => {
     const n = safeName(draft.name);
@@ -1015,7 +1025,7 @@ export function createWorkshop({
     },
     dispose() {
       visible = false;
-      stillToken++;
+      stillAbort?.abort(new Error('Still cancelled.'));
       observer.disconnect();
       queue.dispose();
       generation++;

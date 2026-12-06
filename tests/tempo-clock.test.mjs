@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { beatInfo, createMidiClock } from '../tempo-clock.js';
+import { audioTempoActive, beatInfo, createMidiClock } from '../tempo-clock.js';
 
 test('beat info reports beat, phase and bar', () => {
   const b = beatInfo(120, 1000, 1000 + 500 * 5.25);
@@ -33,4 +33,10 @@ test('a long gap restarts the tempo estimate', () => {
   for (let i = 0; i < 30; i++) clock.receive(0xf8, i * 20);
   const r = clock.receive(0xf8, 5000);
   assert.equal(r.bpm, null);
+});
+
+test('automatic audio detection only owns tempo when tap or typed tempo is selected', () => {
+  assert.equal(audioTempoActive('tap', true), true);
+  assert.equal(audioTempoActive('tap', false), false);
+  for (const source of ['midi', 'link', 'djlink']) assert.equal(audioTempoActive(source, true), false);
 });

@@ -244,7 +244,7 @@ export const SECTIONS = [
       { key: 'tempo.linkLead', label: 'Send my tempo changes to Link', type: 'bool', default: true,
         help: 'Tapping or typing a tempo changes it for every app in the Link session.' },
       { key: 'tempo.detect', label: 'Follow the audio tempo automatically', type: 'bool', default: false,
-        help: 'Listens to the audio input for kicks and sets the tempo and beat. Tapping a tempo turns this off.' },
+        help: 'Listens to the audio input when Tap or typed tempo is selected. External clocks take precedence. Tapping a tempo turns detection off.' },
       { key: 'tempo.beatsPerBar', label: 'Beats per bar', type: 'number', min: 2, max: 12, step: 1, default: 4 },
       { key: 'tempo.autopilot', label: 'Autopilot changes scenes on the beat', type: 'bool', default: false },
       { key: 'tempo.beats', label: 'Change every', type: 'select', default: '32',

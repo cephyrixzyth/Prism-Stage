@@ -367,13 +367,15 @@ class Hub:
         # leader) receives commands, so a second studio tab does not take every
         # cue twice or fight the first over the lights.
         self.studio_tokens = []
-        self.studio_next = 0
+        self.config_lock = threading.Lock()
+        self.config_revision = 0
         self.pin = "%06d" % secrets.randbelow(1000000)
         self.generated_pin = self.pin
         self.failures = {}
         self.osc = {"enabled": False, "port": 9000, "outHost": "", "outPort": 9001, "error": ""}
         self.remote = {"enabled": False, "port": 4864, "error": "", "addresses": []}
         self.dmx = {"protocol": "artnet", "host": "", "adapter": "", "error": "", "frames": 0}
+        self.dmx_lock = threading.Lock()
         self.dmx_sock = None
         self.dmx_sock_for = None
         self.osc_sock = None
@@ -401,20 +403,33 @@ class Hub:
         return self.studio_tokens[0] if self.studio_tokens else None
 
     def open_studio(self):
-        with self.cond:
-            self.studio_next += 1
-            token = self.studio_next
+        token = secrets.token_urlsafe(24)
+        with self.config_lock, self.cond:
             self.studio_tokens.append(token)
             self.studio_streams = len(self.studio_tokens)
             self.cond.notify_all()
         return token
 
     def close_studio(self, token):
-        with self.cond:
+        with self.config_lock, self.cond:
+            if token == self.leader:
+                self.config_revision = 0
             if token in self.studio_tokens:
                 self.studio_tokens.remove(token)
             self.studio_streams = len(self.studio_tokens)
             self.cond.notify_all()
+
+    def configure_studio(self, token, revision, cfg):
+        # Authorize after reading the request body. The election and application
+        # share a lock so an earlier leader cannot write after the handoff.
+        with self.config_lock:
+            if not token or token != self.leader or self.closed:
+                return 403
+            if revision <= self.config_revision:
+                return 409
+            self.configure(cfg)
+            self.config_revision = revision
+            return 200
 
     def count_remote(self, delta):
         with self.cond:
@@ -505,15 +520,15 @@ class Hub:
                 self.restart_remote()
         dmx = cfg.get("dmx")
         if isinstance(dmx, dict):
-            self.dmx["protocol"] = "sacn" if dmx.get("protocol") == "sacn" else "artnet"
             host = dmx.get("host") or ""
-            self.dmx["host"] = host if host == "" or valid_host(host) else ""
             adapter = dmx.get("adapter") or ""
             try:
                 adapter = str(ipaddress.IPv4Address(adapter)) if adapter else ""
             except ValueError:
                 adapter = ""
-            self.dmx["adapter"] = adapter
+            with self.dmx_lock:
+                self.dmx.update(protocol="sacn" if dmx.get("protocol") == "sacn" else "artnet",
+                                host=host if host == "" or valid_host(host) else "", adapter=adapter)
         sync = cfg.get("sync")
         if isinstance(sync, dict):
             changed = self.tempo_sync.configure(sync.get("mode"), sync.get("player") if isinstance(sync.get("player"), int) else 0)
@@ -602,32 +617,39 @@ class Hub:
         return self.dmx_sock, ""
 
     def send_dmx(self, universes):
-        host = self.dmx["host"]
-        proto = self.dmx["protocol"]
-        self.dmx_seq = (self.dmx_seq + 1) % 256
-        sock, problem = self.dmx_socket()
-        if sock is None:
-            self.dmx["error"] = problem
-            return
-        if proto == "artnet" and not host:
-            host = broadcast_for(self.dmx["adapter"])
-        skipped = []
-        try:
-            for universe, data in universes:
-                if proto == "sacn":
-                    if not 1 <= universe <= 63999:
-                        skipped.append(universe)
+        with self.dmx_lock:
+            host, proto = self.dmx["host"], self.dmx["protocol"]
+            self.dmx_seq = (self.dmx_seq + 1) % 256
+            seq = self.dmx_seq or 1
+            sock, problem = self.dmx_socket()
+            sent, skipped, failures = [], set(), {}
+            if sock is not None:
+                if proto == "artnet" and not host:
+                    host = broadcast_for(self.dmx["adapter"])
+                for universe, data in universes:
+                    if proto == "sacn" and not 1 <= universe <= 63999:
+                        skipped.add(universe)
                         continue
-                    packet = sacn_packet(universe, data, self.dmx_seq or 1)
-                    sock.sendto(packet, (host or sacn_multicast(universe), SACN_PORT))
-                else:
-                    sock.sendto(artnet_packet(universe, data, self.dmx_seq or 1), (host, ARTNET_PORT))
-            self.dmx["frames"] += 1
-            self.dmx["error"] = ("Lights: sACN universes run from 1 to 63999, so universe %s was not sent. "
-                                 "Renumber those lights or switch to Art-Net." % ", ".join(map(str, sorted(set(skipped))))
-                                 if skipped else "")
-        except OSError as exc:
-            self.dmx["error"] = "Lights: " + (exc.strerror or str(exc))
+                    try:
+                        if proto == "sacn":
+                            sock.sendto(sacn_packet(universe, data, seq), (host or sacn_multicast(universe), SACN_PORT))
+                        else:
+                            sock.sendto(artnet_packet(universe, data, seq), (host, ARTNET_PORT))
+                    except OSError as exc:
+                        failures.setdefault(exc.strerror or str(exc), []).append(universe)
+                    else:
+                        sent.append(universe)
+                if sent:
+                    self.dmx["frames"] += 1
+            problems = [problem] if problem else []
+            if skipped:
+                problems.append("Lights: sACN universes run from 1 to 63999, so universe %s was not sent. "
+                                "Renumber those lights or switch to Art-Net." % ", ".join(map(str, sorted(skipped))))
+            for reason, failed in failures.items():
+                problems.append("Lights: could not send universe %s (%s)." % (", ".join(map(str, failed)), reason))
+            error = " ".join(problems)
+            self.dmx["error"] = error
+            return {"ok": not error, "error": error, "sent": sent}
 
     def info(self):
         return {
@@ -853,7 +875,7 @@ class StudioApi:
                 items = []
                 if lead != cursor[2]:
                     # Tells the tab whether it is the one in charge of the bridge.
-                    items.append({"kind": "role", "lead": lead, "studios": len(hub.studio_tokens)})
+                    items.append({"kind": "role", "lead": lead, "studios": len(hub.studio_tokens), "token": token[0]})
                 if lead:
                     items += [dict(c, kind="command") for s, c in hub.commands if s > cursor[0]]
                 if hub.tempo_version != cursor[1]:
@@ -877,8 +899,21 @@ class StudioApi:
             ok = hub.push(read_json(self), "api")
             send_json(self, {"ok": ok}, 200 if ok else 400)
         elif method == "POST" and path == "/api/config":
-            hub.configure(read_json(self))
-            send_json(self, hub.info())
+            data = read_json(self)
+            try:
+                revision = int(self.headers.get("X-Prism-Config-Revision", "0"))
+            except ValueError:
+                revision = 0
+            if not isinstance(data, dict) or revision < 1:
+                send_json(self, {"error": "Expected studio settings and a configuration revision."}, 400)
+            else:
+                code = hub.configure_studio(self.headers.get("X-Prism-Studio"), revision, data)
+                if code == 200:
+                    send_json(self, hub.info())
+                elif code == 403:
+                    send_json(self, {"error": "This studio tab is not in charge of the bridge."}, code)
+                else:
+                    send_json(self, {"error": "A newer bridge configuration is already active."}, code)
         elif method == "POST" and path == "/api/preview":
             if self.headers.get("Content-Type") != "image/jpeg":
                 send_json(self, {"error": "Expected image/jpeg."}, 415)
@@ -897,8 +932,7 @@ class StudioApi:
                 if frame is None:
                     send_json(self, {"error": "Malformed DMX frame."}, 400)
                 else:
-                    hub.send_dmx(frame)
-                    send_json(self, {"ok": not hub.dmx["error"], "error": hub.dmx["error"]})
+                    send_json(self, hub.send_dmx(frame))
         elif method == "POST" and path == "/api/tempo":
             data = read_json(self) or {}
             bpm = data.get("bpm")

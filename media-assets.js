@@ -178,7 +178,7 @@ export async function prepareImage(image) {
   }
   return images.get(image.data);
 }
-function waitMedia(video, event, run, errorMessage, timeout = 12000) {
+function waitMedia(video, event, run, errorMessage, signal) {
   return new Promise((resolve, reject) => {
     let timer;
     const finish = (error) => {
@@ -186,9 +186,11 @@ function waitMedia(video, event, run, errorMessage, timeout = 12000) {
       video.removeEventListener(event, ok);
       video.removeEventListener('error', bad);
       video.removeEventListener('emptied', empty);
+      signal?.removeEventListener('abort', abort);
       error ? reject(error) : resolve();
     };
-    const ok = () => finish(),
+    const abort = () => finish(signal.reason),
+      ok = () => finish(),
       bad = () => finish(new Error(errorMessage)),
       empty = () => {
         if (!video.src) bad();
@@ -196,7 +198,9 @@ function waitMedia(video, event, run, errorMessage, timeout = 12000) {
     video.addEventListener(event, ok);
     video.addEventListener('error', bad);
     video.addEventListener('emptied', empty);
-    timer = setTimeout(bad, timeout);
+    timer = setTimeout(bad, 12000);
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) return abort();
     try {
       run();
     } catch {
@@ -204,7 +208,8 @@ function waitMedia(video, event, run, errorMessage, timeout = 12000) {
     }
   });
 }
-export function seekVideo(video, time) {
+export function seekVideo(video, time, signal) {
+  if (signal?.aborted) return Promise.reject(signal.reason);
   if (!video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - time) < 0.001)
     return Promise.resolve();
   return waitMedia(
@@ -214,6 +219,7 @@ export function seekVideo(video, time) {
       video.currentTime = time;
     },
     'The selected video frame could not be decoded.',
+    signal,
   );
 }
 export function openClip(blob) {
