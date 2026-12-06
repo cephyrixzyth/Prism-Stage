@@ -1,3 +1,4 @@
+import { studioId } from './studio-id.js';
 import { sceneToArtwork, validateArtworkDocument } from './artwork.js';
 import { createRecording } from './recording.js';
 import { createWorkshop } from './workshop.js';
@@ -1116,7 +1117,7 @@ async function loadPreset(file, rev) {
     asset = {
       kind,
       source: raw,
-      id: 'user-' + crypto.randomUUID(),
+      id: 'user-' + studioId(),
       name: file.name.replace(/\.[^.]+$/, '').slice(0, 96) || 'Imported preset',
     };
   let entry;

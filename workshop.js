@@ -1,3 +1,4 @@
+import { studioId } from './studio-id.js';
 import { defaultGuide, mountGuideEditor } from './guide-path.js';
 import { mountRenderQueue } from './frame-export.js';
 import {
@@ -454,7 +455,7 @@ export function createWorkshop({
     const actions = node('div', undefined, 'ws-buttons');
     const dup = button('Duplicate layer', () => {
       const copy = clone(l);
-      copy.id = 'layer-' + crypto.randomUUID();
+      copy.id = 'layer-' + studioId();
       copy.name = (copy.name + ' copy').slice(0, 96);
       change(() => {
         draft.model.layers.splice(draft.model.layers.indexOf(l) + 1, 0, copy);
@@ -717,7 +718,7 @@ export function createWorkshop({
   async function takeOrSave(live) {
     if (!ready || validRevision !== revision) return;
     try {
-      const id = live && draft.origin ? draft.origin : 'user-' + crypto.randomUUID();
+      const id = live && draft.origin ? draft.origin : 'user-' + studioId();
       const entry = {
         id,
         name: draft.name,

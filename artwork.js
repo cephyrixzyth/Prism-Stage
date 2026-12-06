@@ -1,3 +1,4 @@
+import { studioId } from './studio-id.js';
 import { defaultGuide, validateGuide, drawGuide } from './guide-path.js';
 // Only load an authoring engine when the composition uses it. A classic show
 // can still open without initializing the shader compilers or the workshops.
@@ -66,7 +67,7 @@ export async function newLayer(id) {
   if (!Object.hasOwn(ENGINES, id)) throw new Error('Unknown visual engine.');
   const engine = await ENGINES[id].load();
   return {
-    id: 'layer-' + crypto.randomUUID(),
+    id: 'layer-' + studioId(),
     name: ENGINES[id].title,
     engine: id,
     enabled: true,

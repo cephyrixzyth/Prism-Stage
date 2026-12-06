@@ -1,3 +1,4 @@
+import { studioId } from './studio-id.js';
 import { DEFAULTS, imported } from './project.js';
 import { makeDeck } from './deck.js';
 
@@ -64,7 +65,7 @@ export function createEditor({ selected, take, download }) {
     const token = revision;
     try {
       const scene = await imported({
-        id: sourceId || 'user-' + crypto.randomUUID(),
+        id: sourceId || 'user-' + studioId(),
         kind: kind.value,
         name: name.value.trim(),
         source: text.value,
