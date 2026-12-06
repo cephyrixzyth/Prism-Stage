@@ -66,15 +66,9 @@ def runtime_asset(url_path):
         return None
     return resolved
 
-class StudioHandler(StudioApi, http.server.SimpleHTTPRequestHandler):
+class WebHandler(http.server.SimpleHTTPRequestHandler):
     server_version = "PrismStage/1"
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js":"text/javascript", ".mjs":"text/javascript", ".webp":"image/webp", ".wasm":"application/wasm", ".tflite":"application/octet-stream", ".task":"application/octet-stream"}
-    def do_GET(self):
-        if not self.handle_api("GET"):
-            super().do_GET()
-    def do_POST(self):
-        if not self.handle_api("POST"):
-            self.send_error(404, "Not found")
     def send_head(self):
         if runtime_asset(self.path) is None:
             self.send_error(404, "Not found")
@@ -90,6 +84,14 @@ class StudioHandler(StudioApi, http.server.SimpleHTTPRequestHandler):
         if args and str(args[1] if len(args)>1 else "")[:1] in ("4","5"):
             super().log_message(fmt,*args)
 
+class StudioHandler(StudioApi, WebHandler):
+    def do_GET(self):
+        if not self.handle_api("GET"):
+            super().do_GET()
+    def do_POST(self):
+        if not self.handle_api("POST"):
+            self.send_error(404, "Not found")
+
 class LocalServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
@@ -97,14 +99,21 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",type=int,default=4863)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--web-only", action="store_true", help="Serve the browser studio without the hardware bridge.")
+    parser.add_argument("--host", default="127.0.0.1")
     args=parser.parse_args()
+    if not args.web_only and args.host != "127.0.0.1":
+        parser.error("A non-loopback bind requires --web-only.")
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
-    url=f"http://127.0.0.1:{args.port}/"
-    handler=functools.partial(StudioHandler,directory=str(ROOT))
+    url=f"http://{args.host}:{args.port}/"
+    handler=functools.partial(WebHandler if args.web_only else StudioHandler,directory=str(ROOT))
     try:
-        server=LocalServer(("127.0.0.1",args.port),handler)
+        server=LocalServer((args.host,args.port),handler)
     except OSError as exc:
+        if args.web_only:
+            print(f"Cannot serve {url} ({exc}).", file=sys.stderr)
+            return 1
         try:
             with urllib.request.urlopen(url,timeout=1) as response:
                 own = response.headers.get("Server","").startswith("PrismStage/1 ")
@@ -116,8 +125,10 @@ def main():
             return 0
         print(f"Cannot serve {url} ({exc}). Choose another port using --port.",file=sys.stderr)
         return 1
-    StudioApi.hub = Hub(args.port)
-    if not args.no_browser:
+    hub = None if args.web_only else Hub(args.port)
+    if hub is not None:
+        StudioApi.hub = hub
+    if not args.no_browser and not args.web_only:
         threading.Timer(.25,lambda:webbrowser.open(url)).start()
     print("Prism Stage is ready at "+url+"  |  Ctrl+C stops the server.",flush=True)
     try:
@@ -125,7 +136,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        StudioApi.hub.close()
+        if hub is not None:
+            hub.close()
     return 0
 
 if __name__=="__main__":

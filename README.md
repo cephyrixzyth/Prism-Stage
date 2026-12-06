@@ -2,6 +2,10 @@
 
 Prism Stage is a local visual authoring, performance, and projection studio. Start with `python launch.py` and open `http://127.0.0.1:4863/`. To run a show on one computer, press **Present here** (or **P**); see [`docs/single-machine.md`](docs/single-machine.md). Cue timing, scene ratings and playlists, master effects, lyrics, gamepads, LTC and the OBS/NDI route are in [`docs/performing.md`](docs/performing.md). Ableton Link, Pioneer Pro DJ Link, NDI, Spout and Syphon output, camera person effects and body control are in [`docs/integrations.md`](docs/integrations.md). The **Settings** page holds every preference for this machine. See `docs/` for artist and operator guides and `tests/` for automated checks.
 
+## Docker and Unraid
+
+Run the browser studio with `docker run -d --name prism-stage -p 4863:4863 cephyrixzyth/prism-stage:latest`, then open port 4863. See [Docker and Unraid setup](docs/docker-unraid.md) for HTTPS, browser storage, and workstation integrations.
+
 ## Verification
 
 ```sh
@@ -26,6 +30,6 @@ This replaces `prism-stage/` with the committed files (without `docs/history/`),
 
 ## Third-party materials and licensing
 
-This repository includes bundled playback libraries with their upstream MIT notices in `vendor/`, and the MediaPipe Tasks Vision runtime and two models (Apache License 2.0) in `vendor/mediapipe/`. Factory artwork, example presets, fonts, and imported format samples may have separate authorship or license terms. Review `RESEARCH.md`, `docs/`, and source attribution before redistribution. No blanket license is granted for third-party materials by this project README.
+Original Prism Stage code and artwork are available under the [MIT License](LICENSE). Third-party material retains its own terms. This repository includes bundled playback libraries with their upstream MIT notices in `vendor/`, and the MediaPipe Tasks Vision runtime and two models (Apache License 2.0) in `vendor/mediapipe/`. Factory artwork, example presets, fonts, and imported format samples may have separate authorship or license terms. Review `RESEARCH.md`, `docs/`, and source attribution before redistribution. No blanket license is granted for third-party materials by this project README.
 
 The comparison with the earlier Zonefire project and the preserved historical scaffold are in [`docs/history/zonefire/`](docs/history/zonefire/PRISM-COMPARISON-REVIEW.md).

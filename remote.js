@@ -1,3 +1,4 @@
+import { studioId } from './studio-id.js';
 import {
   defaultNetworkSettings,
   validateNetworkSettings,
@@ -311,7 +312,7 @@ export function createRemote({
     }
     let record, peer, source;
     try {
-      const id = crypto.randomUUID();
+      const id = studioId();
       peer = new RTCPeerConnection({ iceServers: [] });
       const channel = peer.createDataChannel('prism-mapping');
       const chosen = { ...defaults };

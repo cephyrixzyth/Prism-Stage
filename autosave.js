@@ -1,3 +1,4 @@
+import { studioId } from './studio-id.js';
 // Guards one localStorage autosave record shared by every open tab.
 //
 // Each write carries a stamp in a small side record. A tab only writes when it
@@ -10,7 +11,7 @@ export function createAutosave(
   {
     storage = globalThis.localStorage,
     now = () => Date.now(),
-    makeStamp = () => globalThis.crypto.randomUUID(),
+    makeStamp = () => studioId(),
     describe = () => '',
     // Optional async store ({ put, get, delete }) for a recovery copy too large
     // for localStorage. Without it, such a copy cannot be kept.
