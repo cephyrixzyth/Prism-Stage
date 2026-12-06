@@ -9,3 +9,9 @@ The browser does the rendering and keeps shows, media, and settings in its own s
 For camera, microphone, Web MIDI, WebRTC receivers, and local clip storage, serve the app through a trusted HTTPS reverse proxy. You can also open it at localhost when Docker runs on your workstation. Use access control at the proxy before sharing it beyond a trusted network.
 
 For OSC, the phone remote, Art-Net, sACN, PJ-Link, Ableton Link, Pro DJ Link, and native video sharing, run the workstation launcher as described in the [control bridge guide](control-bridge.md) and [integration guide](integrations.md). The container serves browser assets and has no hardware bridge.
+
+## Release maintenance
+
+The [Container release workflow](../.github/workflows/container-release.yml) runs the unit tests and starts a read-only, web-only container on the GitHub runner. Run it manually on the main branch for a smoke test without publishing. A stable tag such as `v0.2.0` publishes both architectures to GHCR, mirrors the version to Docker Hub, verifies its digest, then updates Docker Hub's `latest` tag.
+
+The mirror job uses the `DOCKERHUB_TOKEN` Actions secret in the `DOCKERHUB` environment. Use a Docker Hub access token with read and write access for the publishing account.
