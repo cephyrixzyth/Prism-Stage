@@ -34,3 +34,18 @@ test('readZip lists entries written by writeZip', async () => {
   assert.deepEqual(entries.map((e) => e.name), ['a.txt', 'é.txt']);
   assert.equal(await entries[0].blob.text(), 'hello');
 });
+
+test('a package writes clips only after the show is accepted and while it is current', async () => {
+  const hash = 'a'.repeat(64);
+  const { blob } = await packShow('show', [hash, 'b'.repeat(64)], async () => ({ blob: new Blob(['video']) }));
+  const stored = [];
+  const store = async (_clip, h) => stored.push(h);
+  assert.equal(await unpackShow(blob, store, { acceptShow: async () => false }), null);
+  assert.deepEqual(stored, []);
+  const result = await unpackShow(blob, store, {
+    acceptShow: async (text) => text === 'show',
+    isCurrent: () => stored.length === 0,
+  });
+  assert.equal(result.clips, 1);
+  assert.deepEqual(stored, [hash]);
+});

@@ -518,6 +518,14 @@ export function keyConflict(values, key, code) {
   return null;
 }
 
+export function readSettingsImport(text) {
+  const data = JSON.parse(text);
+  if (data?.format !== 'prism-stage-settings' || !data.settings ||
+      typeof data.settings !== 'object' || Array.isArray(data.settings))
+    throw new Error('This is not a Prism Stage settings file.');
+  return data;
+}
+
 export function createSettings(storage = globalThis.localStorage) {
   let values = defaults();
   try {
@@ -533,9 +541,12 @@ export function createSettings(storage = globalThis.localStorage) {
     clearTimeout(timer);
     pending = false;
     try {
-      storage?.setItem(SETTINGS_KEY, JSON.stringify(values));
+      if (!storage) return false;
+      storage.setItem(SETTINGS_KEY, JSON.stringify(values));
+      return true;
     } catch {
       /* Preferences are a convenience; the show keeps working without them. */
+      return false;
     }
   }
   function emit(changed) {
@@ -554,8 +565,9 @@ export function createSettings(storage = globalThis.localStorage) {
   function replace(next) {
     const old = values;
     values = sanitize(next);
-    save();
+    const saved = save();
     emit(Object.keys(values).filter((k) => old[k] !== values[k]));
+    return saved;
   }
   return {
     get: (key) => values[key],
@@ -590,10 +602,8 @@ export function createSettings(storage = globalThis.localStorage) {
     },
     exportJSON: () => JSON.stringify({ format: 'prism-stage-settings', version: 1, settings: values }, null, 2),
     importJSON(text) {
-      const data = JSON.parse(text);
-      if (data?.format !== 'prism-stage-settings' || typeof data.settings !== 'object')
-        throw new Error('This is not a Prism Stage settings file.');
-      replace({ ...values, ...data.settings });
+      const data = readSettingsImport(text);
+      return replace({ ...values, ...data.settings });
     },
   };
 }

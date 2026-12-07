@@ -304,7 +304,10 @@ export async function storeClip(file, expectedHash, options = {}) {
     bytes: file.size,
   };
   const existed = (await storage('readonly', (store) => store.count(hash))) > 0;
-  await storage('readwrite', (store) => store.put({ hash, blob, asset }));
+  await storage('readwrite', (store) => {
+    if (options.isCurrent && !options.isCurrent()) throw new Error('The show import was superseded.');
+    return store.put({ hash, blob, asset });
+  });
   options.onCreated?.(!existed);
   keep(hash, { blob, poster: info.poster });
   events.dispatchEvent(new CustomEvent('stored', { detail: hash }));

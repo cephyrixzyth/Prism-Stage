@@ -70,7 +70,7 @@ button.primary {
 button.danger[aria-pressed='true'] {
   background: var(--danger);
   border-color: var(--danger);
-  color: #fff;
+  color: #1b1a16;
 }
 button.link {
   background: none;

@@ -88,6 +88,7 @@ const state = {
 };
 const preview = $('program'),
   mixer = createMixer(preview);
+const rigImport = applyPendingRig();
 const settings = createSettings();
 const presence = createTabPresence();
 // Keeps rendering (and feeding projector windows) while the studio window is hidden.
@@ -422,13 +423,18 @@ async function exportShow({ media = 'auto' } = {}) {
 }
 async function openPackage(file, rev) {
   notify('Opening the show package…');
-  const { showText, clips, failed } = await unpackShow(file, (clip, hash) => storeClip(clip, hash));
-  if (rev !== showRevision) return;
-  if (await openShow(showText, rev) && rev === showRevision)
+  const isCurrent = () => rev === showRevision;
+  const result = await unpackShow(file, (clip, hash) => storeClip(clip, hash, { isCurrent }), {
+    acceptShow: (text) => openShow(text, rev),
+    isCurrent,
+  });
+  if (result && isCurrent()) {
+    const { clips, failed } = result;
     notify(
       'Opened ' + $('show-name').value + ' with ' + clips + (clips === 1 ? ' video clip.' : ' video clips.') +
         (failed.length ? ' Could not store: ' + failed.join('; ') : ''),
     );
+  }
 }
 function syncName() {
   $('show-name').style.width = Math.max(5, Math.min(30, $('show-name').value.length + 1)) + 'ch';
@@ -1006,6 +1012,8 @@ async function visitPresetLibrary() {
     if (location.hash === '#presets') presetBrowser.visit();
   } catch (e) {
     browserTask = null;
+    const status = $('presets-page').querySelector('.pb-load-status');
+    if (status) status.textContent = 'Could not load the preset library. Reload the studio to try again.';
     notify('Could not open the preset library. ' + e.message);
   }
 }
@@ -1039,6 +1047,7 @@ function navigate() {
     else a.removeAttribute('aria-current');
   }
   $('page-title').textContent = $('page-crumb').textContent = names[tab][0];
+  $('mobile-workspace').textContent = names[tab][0];
   $('page-description').textContent = names[tab][1];
   if (projection && tab === 'mapping') projection.renderFrame();
   if (tab === 'presets') visitPresetLibrary();
@@ -1551,8 +1560,6 @@ function animate(stamp) {
   }
 }
 async function start() {
-  // A rig file imported before the last reload is applied before the panels read it.
-  if (applyPendingRig()) setTimeout(() => notify('Rig file applied: macros, snapshots and MIDI mappings are loaded.'), 500);
   let stored = null;
   try {
     stored = autosave.load();
@@ -1821,6 +1828,9 @@ async function start() {
   addClipReferences(() => (projection ? showObject() : null));
   scheduleClipGarbageCollection();
   frameClock.start();
+  if (rigImport === 'applied') notify('Rig file applied.');
+  else if (rigImport === 'failed') notify('Could not apply the rig file. Check browser storage and try importing again.');
+  else if (rigImport === 'partial') notify('Rig import failed and some previous settings could not be restored. Check the rig before going live.');
   // Tests and automation wait for this instead of guessing from the DOM.
   document.documentElement.dataset.studio = 'ready';
 }

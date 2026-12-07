@@ -343,6 +343,7 @@ html.ls-presenting body {
   justify-content: flex-end;
 }
 .st-field select {
+  min-width: 0;
   max-width: 100%;
   flex: 1;
 }
@@ -434,6 +435,7 @@ html.ls-presenting body {
   }
   .st-field {
     justify-content: flex-start;
+    flex-wrap: wrap;
   }
 }
 @media (max-width: 1120px) {
@@ -466,7 +468,7 @@ html.ls-presenting body {
 }
 .perf-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 1px;
   background: var(--line);
 }
@@ -691,9 +693,6 @@ html.learning .learn-pending {
   .perf-knobs {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-}
-.perf-grid {
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
 }
 .perf-macros,
 .perf-lfos {
