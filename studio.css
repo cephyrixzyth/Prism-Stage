@@ -114,6 +114,9 @@ svg.icon {
   flex-direction: column;
   gap: 5px;
 }
+#mobile-workspace {
+  display: none;
+}
 .rail nav a,
 .rail-foot a,
 .rail-foot button {
@@ -234,6 +237,13 @@ main {
   justify-content: space-between;
   gap: 18px;
   margin: 26px 0 24px;
+}
+@media (max-width: 420px) {
+  .view-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
 }
 .view-header h1 {
   font-family: var(--serif);
@@ -847,7 +857,8 @@ input[type='range'] {
   .rail {
     position: static;
     width: auto;
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     padding: 7px 12px;
     border-right: 0;
@@ -855,7 +866,7 @@ input[type='range'] {
     gap: 8px;
   }
   .brand {
-    margin: 0 auto 0 0;
+    margin: 0;
   }
   .brand img {
     width: 30px;
@@ -872,22 +883,21 @@ input[type='range'] {
   .rail-foot button {
     padding: 9px;
   }
-  .rail-foot a {
-    display: none;
+  #mobile-workspace {
+    display: block;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
   }
-  /* The page links scroll inside the bar so extra items never widen the page. */
-  .brand,
   .rail-foot {
-    flex-shrink: 0;
+    grid-column: 3;
+    grid-row: 1;
   }
   .rail nav {
+    grid-column: 1 / -1;
+    justify-content: space-between;
     min-width: 0;
-    flex: 0 1 auto;
     overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .rail nav::-webkit-scrollbar {
-    display: none;
   }
   .rail nav a {
     flex-shrink: 0;
@@ -895,6 +905,10 @@ input[type='range'] {
   .mast {
     height: 39px;
     padding-inline: 16px;
+  }
+  .project .divider,
+  #page-crumb {
+    display: none;
   }
   .view-header {
     margin: 19px 0 15px;

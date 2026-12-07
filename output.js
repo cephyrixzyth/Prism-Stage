@@ -42,8 +42,11 @@ async function fullscreen() {
   }
 }
 full.addEventListener('click', fullscreen);
-document.querySelector('canvas').addEventListener('dblclick', fullscreen);
-document.querySelector('canvas').addEventListener('click', () => {
+const canvas = document.querySelector('#mapped-frame');
+canvas.addEventListener('dblclick', () => {
+  if (!prefs.clickFullscreen) fullscreen();
+});
+canvas.addEventListener('click', () => {
   if (prefs.clickFullscreen && !document.fullscreenElement) fullscreen();
 });
 window.addEventListener('pointermove', showControls);

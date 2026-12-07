@@ -1,6 +1,6 @@
 // Settings page: every preference is generated from the schema in settings.js,
 // so a new option needs one schema entry and nothing here.
-import { SECTIONS, keyLabel, eventCode, keyConflict } from './settings.js';
+import { SECTIONS, SETTINGS_KEY, keyLabel, eventCode, keyConflict, readSettingsImport, sanitize } from './settings.js';
 import { PERFORMANCE_KEY } from './performance-model.js';
 import { localUsage, storageStatus, requestPersistence, formatBytes } from './storage-health.js';
 
@@ -10,24 +10,39 @@ export const PENDING_RIG_KEY = 'prism-stage.pending-rig';
 // Other per-computer stores that travel in a rig file (light fixtures, projectors).
 export const RIG_STORES = ['prism-stage.dmx-fixtures.v1', 'prism-stage.projectors.v1'];
 
-// Called at startup, before the panels read their stores.
+// Called at startup, before settings or panels read their stores.
 export function applyPendingRig(session = globalThis.sessionStorage, storage = globalThis.localStorage) {
-  let rig;
+  const written = [];
   try {
-    rig = JSON.parse(session.getItem(PENDING_RIG_KEY) || 'null');
+    const raw = session.getItem(PENDING_RIG_KEY);
+    if (!raw) return 'none';
     session.removeItem(PENDING_RIG_KEY);
+    const rig = JSON.parse(raw);
+    const entries = [
+      [PERFORMANCE_KEY, rig.performance],
+      [MIDI_KEY, rig.midi],
+      ...RIG_STORES.map((key) => [key, rig.stores?.[key]]),
+      [SETTINGS_KEY, rig.settings && sanitize(rig.settings)],
+    ];
+    for (const [key, value] of entries) {
+      if (!value) continue;
+      const previous = storage.getItem(key);
+      storage.setItem(key, JSON.stringify(value));
+      written.push([key, previous]);
+    }
   } catch {
-    return false;
+    let restored = true;
+    for (const [key, previous] of written.reverse()) {
+      try {
+        if (previous === null) storage.removeItem(key);
+        else storage.setItem(key, previous);
+      } catch {
+        restored = false;
+      }
+    }
+    return restored ? 'failed' : 'partial';
   }
-  if (!rig) return false;
-  try {
-    if (rig.performance) storage.setItem(PERFORMANCE_KEY, JSON.stringify(rig.performance));
-    if (rig.midi) storage.setItem(MIDI_KEY, JSON.stringify(rig.midi));
-    for (const key of RIG_STORES) if (rig.stores?.[key]) storage.setItem(key, JSON.stringify(rig.stores[key]));
-  } catch {
-    return false;
-  }
-  return true;
+  return 'applied';
 }
 
 const el = (tag, cls, text) => {
@@ -259,15 +274,22 @@ export function mountSettingsPage(host, { settings, local, notify, download, exp
     try {
       if (f.size > 2000000) throw new Error('Rig files are small; this one is too large.');
       const text = await f.text();
-      settings.importJSON(text);
-      const data = JSON.parse(text);
+      const data = readSettingsImport(text);
       if (data.performance || data.midi || data.stores) {
         const stores = data.stores && typeof data.stores === 'object' ? data.stores : undefined;
-        sessionStorage.setItem(PENDING_RIG_KEY, JSON.stringify({ performance: data.performance, midi: data.midi, stores }));
+        sessionStorage.setItem(PENDING_RIG_KEY, JSON.stringify({
+          settings: sanitize({ ...settings.values(), ...data.settings }),
+          performance: data.performance,
+          midi: data.midi,
+          stores,
+        }));
         settings.flush();
         notify('Rig imported. Reloading to apply macros, snapshots and MIDI mappings…');
         setTimeout(() => location.reload(), 900);
-      } else notify('Settings imported.');
+      } else {
+        const saved = settings.replace({ ...settings.values(), ...data.settings });
+        notify(saved ? 'Settings imported.' : 'Settings applied for this session. Browser storage could not save them.');
+      }
     } catch (e) {
       notify('Could not import settings. ' + e.message);
     }

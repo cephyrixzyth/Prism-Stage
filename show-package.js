@@ -167,10 +167,12 @@ export async function packShow(showText, hashes, getRecord) {
  * Unpack a show package. Each clip is handed to `storeClip(file, hash)`, which
  * verifies its content against the hash. Returns { showText, clips, failed }.
  */
-export async function unpackShow(file, storeClip) {
+export async function unpackShow(file, storeClip, { acceptShow, isCurrent = () => true } = {}) {
   const entries = await readZip(file);
   const show = entries.find((e) => e.name === PACKAGE_SHOW);
   if (!show) throw new Error('This package has no show file in it.');
+  const showText = await show.blob.text();
+  if (!isCurrent() || (acceptShow && !(await acceptShow(showText)))) return null;
   const meta = new Map();
   for (const e of entries) {
     const m = /^clips\/([0-9a-f]{64})\.json$/.exec(e.name);
@@ -183,6 +185,7 @@ export async function unpackShow(file, storeClip) {
   let clips = 0;
   const failed = [];
   for (const e of entries) {
+    if (!isCurrent()) break;
     const m = /^clips\/([0-9a-f]{64})\.(?!json$)\w+$/.exec(e.name);
     if (!m) continue;
     const info = meta.get(m[1]) || {};
@@ -194,5 +197,5 @@ export async function unpackShow(file, storeClip) {
       failed.push((info.name || m[1].slice(0, 8)) + ': ' + err.message);
     }
   }
-  return { showText: await show.blob.text(), clips, failed };
+  return { showText, clips, failed };
 }

@@ -1,3 +1,8 @@
+.pb-load-status {
+  margin: 0;
+  padding: 16px;
+  color: var(--muted);
+}
 .pb-searchbar {
   display: grid;
   grid-template-columns:

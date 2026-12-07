@@ -14,18 +14,69 @@ import {
   tapTempo,
 } from '../settings.js';
 import { fitRect } from '../local-stage.js';
+import { applyPendingRig, PENDING_RIG_KEY } from '../settings-page.js';
+import { PERFORMANCE_KEY } from '../performance-model.js';
 
 function memoryStorage(initial = {}) {
   const data = new Map(Object.entries(initial));
   return {
     getItem: (k) => (data.has(k) ? data.get(k) : null),
     setItem: (k, v) => data.set(k, String(v)),
+    removeItem: (k) => data.delete(k),
     data,
   };
 }
 
+test('a failed rig write restores existing stores and cancels the queued import', () => {
+  const midiKey = 'prism-stage.midi.v1';
+  const initial = { [SETTINGS_KEY]: '{"look.flipH":false}', [PERFORMANCE_KEY]: '{"macros":[]}' };
+  const storage = memoryStorage(initial);
+  const write = storage.setItem;
+  storage.setItem = (key, value) => {
+    if (key === midiKey) throw new Error('Storage quota exceeded');
+    write(key, value);
+  };
+  const session = memoryStorage({
+    [PENDING_RIG_KEY]: JSON.stringify({
+      settings: { 'look.flipH': true },
+      performance: { macros: [{ name: 'Imported' }] },
+      midi: { mappings: [] },
+    }),
+  });
+
+  assert.equal(applyPendingRig(session, storage), 'failed');
+  assert.deepEqual(Object.fromEntries(storage.data), initial);
+  assert.equal(applyPendingRig(session, storage), 'none');
+});
+
+test('a queued rig applies settings and restores legacy queues without settings', () => {
+  const storage = memoryStorage({ [SETTINGS_KEY]: '{"look.flipH":false}' });
+  const session = memoryStorage({
+    [PENDING_RIG_KEY]: JSON.stringify({ settings: { 'look.flipH': true }, performance: { macros: [] } }),
+  });
+
+  assert.equal(applyPendingRig(session, storage), 'applied');
+  assert.equal(createSettings(storage).get('look.flipH'), true);
+  session.setItem(PENDING_RIG_KEY, JSON.stringify({ performance: { snapshots: [] } }));
+  assert.equal(applyPendingRig(session, storage), 'applied');
+  assert.equal(storage.getItem(PERFORMANCE_KEY), '{"snapshots":[]}');
+  assert.equal(createSettings(storage).get('look.flipH'), true);
+});
+
 test('defaults are valid under their own coercion', () => {
   for (const [key, value] of Object.entries(defaults())) assert.deepEqual(coerce(key, value), value, key);
+});
+
+test('settings import reports a storage rejection while keeping the session values', () => {
+  const settings = createSettings({
+    getItem: () => null,
+    setItem() { throw new Error('Storage quota exceeded'); },
+  });
+  assert.equal(settings.importJSON(JSON.stringify({
+    format: 'prism-stage-settings',
+    settings: { 'look.flipH': true },
+  })), false);
+  assert.equal(settings.get('look.flipH'), true);
 });
 
 test('default shortcuts never collide', () => {

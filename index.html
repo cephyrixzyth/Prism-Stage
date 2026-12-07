@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#111412" />
     <link rel="icon" href="mark.svg" />
     <title>Prism Stage · Visual studio</title>
@@ -21,9 +22,10 @@
   </head>
   <body>
     <aside class="rail">
-      <a class="brand" href="#stage"
+      <a class="brand" href="#stage" aria-label="Prism Stage"
         ><img src="mark.svg" width="38" height="38" alt="" /><span>Prism Stage</span></a
       >
+      <span id="mobile-workspace">Live stage</span>
       <nav aria-label="Workspace">
         <a href="#stage" data-page="stage" aria-label="Live stage"
           ><i data-icon="stage"></i><span>Live stage</span></a
@@ -57,7 +59,7 @@
         <button id="recover" aria-label="Restore previous show" hidden>
           <i data-icon="reset"></i><span>Restore previous</span>
         </button>
-        <a href="guide.html" target="_blank" rel="noopener"
+        <a href="guide.html" target="_blank" rel="noopener" aria-label="Operator guide" title="Operator guide"
           ><i data-icon="book"></i><span>Operator guide</span></a
         >
         <div class="workspace-status"><span class="dot"></span> Local workspace</div>
@@ -217,7 +219,9 @@
             <p id="empty-search" hidden>No scenes match this search.</p>
           </section>
         </div>
-        <div id="presets-page" hidden></div>
+        <div id="presets-page" hidden>
+          <p class="panel pb-load-status" role="status">Loading preset library…</p>
+        </div>
         <div id="workshop-page" hidden></div>
         <div id="editor-page" hidden>
           <div class="editor-layout">
