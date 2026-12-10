@@ -12,7 +12,9 @@ Run the browser studio with `docker run -d --name prism-stage -p 4863:4863 ghcr.
 node --test tests/*.test.mjs
 ```
 
-Browser checks in `tests/*.cjs` run against a started studio (`python3 launch.py --no-browser`). They wait for the studio's ready marker, up to 120 s by default; set `PRISM_READY_TIMEOUT` (milliseconds) on slow machines.
+Browser checks in `tests/*.cjs` run against a started studio (`python3 launch.py --no-browser`). They wait for the studio's ready marker, up to 120 s by default; set `PRISM_READY_TIMEOUT` (milliseconds) on slow machines. Set `PRISM_URL` to point them at a studio on another address.
+
+The [CI workflow](.github/workflows/ci.yml) runs the unit tests and a core set of browser checks on every push to `main` and every pull request.
 
 ## Local server
 

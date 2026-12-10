@@ -29,7 +29,7 @@ const { chromium } = require(process.env.PRISM_PLAYWRIGHT || 'playwright');
       );
       assert.ok((await cell.textContent()).includes(expected));
     };
-    await page.goto(process.env.PRISM_URL || 'http://127.0.0.1:4883/', {
+    await page.goto(process.env.PRISM_URL || 'http://127.0.0.1:4863/', {
       waitUntil: 'domcontentloaded',
     });
     await page.locator('[data-page=stage]').click();
