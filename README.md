@@ -34,4 +34,4 @@ This replaces `prism-stage/` with the committed files (without `docs/history/`),
 
 Original Prism Stage code and artwork are available under the [MIT License](LICENSE). Third-party material retains its own terms. This repository includes bundled playback libraries with their upstream MIT notices in `vendor/`, and the MediaPipe Tasks Vision runtime and two models (Apache License 2.0) in `vendor/mediapipe/`. Factory artwork, example presets, fonts, and imported format samples may have separate authorship or license terms. Review `RESEARCH.md`, `docs/`, and source attribution before redistribution. No blanket license is granted for third-party materials by this project README.
 
-The comparison with the earlier Zonefire project and the preserved historical scaffold are in [`docs/history/zonefire/`](docs/history/zonefire/PRISM-COMPARISON-REVIEW.md).
+The comparison with the earlier Zonefire project and its preserved scaffold are kept in local copies under `docs/history/zonefire/`, which Git ignores and this repository does not publish.
