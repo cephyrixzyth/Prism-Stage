@@ -272,7 +272,11 @@
           <section class="panel cue-panel">
             <div class="panel-title">
               <h2><i data-icon="queue"></i>Show sequence</h2>
-              <button id="add-cue" class="secondary"><i data-icon="plus"></i>Add current scene</button>
+              <span class="cue-history">
+                <button id="cue-undo" class="secondary" title="Undo the last cue list change (Ctrl+Z)" disabled>Undo</button>
+                <button id="cue-redo" class="secondary" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+                <button id="add-cue" class="secondary"><i data-icon="plus"></i>Add current scene</button>
+              </span>
             </div>
             <div class="cue-settings">
               <button class="primary" id="sequence"><i data-icon="play"></i>Run sequence</button>

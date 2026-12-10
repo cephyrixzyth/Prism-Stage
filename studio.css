@@ -1099,3 +1099,9 @@ input[type='range'] {
 
 .cue-example {display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0 4px;}
 .cue-example select {max-width:100%;}
+.cue-history {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
