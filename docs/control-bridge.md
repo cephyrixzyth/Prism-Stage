@@ -123,6 +123,15 @@ curl http://127.0.0.1:4863/api/state
 
 Command shapes: `{"type":"action","id":"blackout"}`, `{"type":"cue","index":0}` (cue 1), `{"type":"scene","id":"<scene id>"}`, `{"type":"macro","index":0,"value":0.5}`, `{"type":"set","target":"look.dimmer","value":0.8}` (add `"normalized":false` for the control's own units) and `{"type":"text","text":"Hello"}`. `GET /api/state` returns the show, scene, cue, cue names, tempo, dimmer, macros and the remote's scene grid. The studio must be open in a browser tab to act on commands.
 
+## AI assistants (MCP)
+
+`prism_mcp.py` lets an AI assistant that supports the Model Context Protocol, such as Claude Desktop or Claude Code, run the show through the REST API above. It needs only Python and the launcher; nothing is sent anywhere but this computer's studio.
+
+- **Claude Code:** `claude mcp add prism-stage -- python3 /path/to/prism-stage/prism_mcp.py`
+- **Claude Desktop and other clients:** add a stdio server whose command is `python3` (on Windows `py`) with the argument `/path/to/prism-stage/prism_mcp.py`.
+
+The assistant can read the show state (scene, cue list, tempo, dimmer, macros and scene ids), take a cue by number, run the remote-safe actions listed above, set any control from the `/prism/set` table, move a macro, load a scene, show a line of text and set the tempo. It cannot open windows, present fullscreen, Learn, or open Settings, for the same reason a remote controller cannot. If the studio is on another port, set `PRISM_URL`, for example `PRISM_URL=http://127.0.0.1:4870/`. The Docker image is web-only and has no REST API, so run the launcher on the workstation.
+
 ## Lights (DMX)
 
 Prism Stage sends colour taken from the program picture to DMX lights through an Art-Net or sACN (E1.31) node, or to lights and LED controllers that receive either protocol directly.
