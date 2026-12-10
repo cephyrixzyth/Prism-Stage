@@ -16,6 +16,10 @@ Click the scene name in a cue row to give that look a performance name such as *
 
 For a dance performance, hold a cue during an improvised passage. Cut to the next look on the dancer’s gesture, then resume the timer for the timed section. On a mapped set, the output calibration stays with the virtual outputs throughout the sequence. [Projection calibration](projection-calibration.md)
 
+## Undo cue list changes
+
+**Undo** and **Redo** beside *Add current scene* step back and forward through the last 50 cue list changes: adding, removing, reordering, renaming, hold times, cue timing and transitions, and captured looks. On the Cue list page, **Ctrl+Z** (Cmd+Z on a Mac) undoes and **Ctrl+Shift+Z** or **Ctrl+Y** redoes. Inside a text box those keys undo your typing instead. Undo stops a running sequence, like any other change to the list. Opening a show starts a fresh history.
+
 ## Work on the timeline
 
 The timeline above the cue rows draws each cue as a block as wide as its hold. The red line is the running position.

@@ -57,7 +57,8 @@ import { mountTextOverlay } from './text-overlay-ui.js';
 import { createPerfHud, scaledSize } from './perf-hud.js';
 import { mountLtcInput } from './ltc-input.js';
 import { createGamepad } from './gamepad.js';
-import { ACTIONS as KEY_ACTIONS } from './settings.js';
+import { ACTIONS as KEY_ACTIONS, typingTarget } from './settings.js';
+import { createCueHistory } from './cue-history.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'prism-stage.show.v1';
@@ -165,9 +166,36 @@ function markBeat(inBar) {
 const catalog = () => [...PRESETS, ...state.assets];
 let factoryScenes = new Map();
 const sceneById = (id) => factoryScenes.get(id) || catalog().find((item) => item.id === id);
+// Factory scenes no cue uses any more are kept aside for a while, so an undo can bring
+// back a removed cue that used one.
+const retiredScenes = new Map();
 function keepUsedFactoryScenes() {
   const used = new Set([state.scene, ...state.cues.map((c) => c.scene)]);
-  for (const key of factoryScenes.keys()) if (!used.has(key)) factoryScenes.delete(key);
+  for (const [key, scene] of factoryScenes)
+    if (!used.has(key)) {
+      factoryScenes.delete(key);
+      retiredScenes.delete(key);
+      retiredScenes.set(key, scene);
+      if (retiredScenes.size > 64) retiredScenes.delete(retiredScenes.keys().next().value);
+    }
+}
+const cueHistory = createCueHistory();
+function syncUndo() {
+  $('cue-undo').disabled = !cueHistory.canUndo;
+  $('cue-redo').disabled = !cueHistory.canRedo;
+}
+function stepCueHistory(direction) {
+  const cues = direction < 0 ? cueHistory.undo() : cueHistory.redo();
+  if (!cues) return;
+  for (const c of cues)
+    if (!sceneById(c.scene) && retiredScenes.has(c.scene)) factoryScenes.set(c.scene, retiredScenes.get(c.scene));
+  stopSequence();
+  state.cues = cues.filter((c) => sceneById(c.scene));
+  keepUsedFactoryScenes();
+  renderCues();
+  changed();
+  syncUndo();
+  notify(direction < 0 ? 'Undid the last cue list change.' : 'Redid the cue list change.');
 }
 let time = 0,
   dirty = true,
@@ -316,6 +344,7 @@ function persist(options, { quiet = false } = {}) {
 // Live moves (sliders, macros, MIDI) save after a longer pause, in idle time, so
 // a large show is not rewritten mid-gesture. Leaving the page still saves at once.
 function changed({ live = false } = {}) {
+  if (cueHistory.track(state.cues)) syncUndo();
   autosave.touch();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(
@@ -1087,6 +1116,8 @@ function applyShow(show) {
     clockOrigin: show.clockOrigin,
     network: show.network,
   });
+  cueHistory.reset(state.cues);
+  syncUndo();
   $('show-name').value = show.name;
   showClock.restore();
   remote?.restore(show.network);
@@ -1276,6 +1307,16 @@ function bind() {
       notify(e.message);
     }
   };
+  $('cue-undo').onclick = () => stepCueHistory(-1);
+  $('cue-redo').onclick = () => stepCueHistory(1);
+  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) on the Cue list page, outside text fields.
+  window.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || $('cues-page').hidden || typingTarget(e.target)) return;
+    const redo = (e.code === 'KeyZ' && e.shiftKey) || (e.code === 'KeyY' && !e.shiftKey);
+    if (!redo && !(e.code === 'KeyZ' && !e.shiftKey)) return;
+    e.preventDefault();
+    stepCueHistory(redo ? 1 : -1);
+  });
   $('add-cue').onclick = () => {
     if (state.cues.length >= 256) return notify('The cue list holds up to 256 entries.');
     state.cues.push({ scene: state.scene, seconds: 20, controls: { ...state.controls } });
