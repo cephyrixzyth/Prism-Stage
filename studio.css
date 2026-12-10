@@ -786,6 +786,7 @@ input[type='range'] {
   max-width: min(90vw, 680px);
   z-index: 10;
   font-size: 13px;
+  cursor: pointer;
 }
 @media (min-width: 1700px) {
   #gallery {
@@ -909,6 +910,22 @@ input[type='range'] {
   .project .divider,
   #page-crumb {
     display: none;
+  }
+  .project {
+    flex: 1 1 auto;
+  }
+  .project input {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+  }
+  .connection {
+    min-width: 0;
+    overflow: hidden;
+  }
+  #output-count {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .view-header {
     margin: 19px 0 15px;

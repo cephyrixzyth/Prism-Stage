@@ -297,7 +297,9 @@ export function createPerformance({
       paint(r, store.controlsB[key]);
     }
   }
-  abCard.append(deckA, fader, deckB, bControls, abButtons);
+  const faderRow = el('div', 'perf-xfade');
+  faderRow.append(el('span', null, 'A'), fader, el('span', null, 'B'));
+  abCard.append(deckA, faderRow, deckB, bControls, abButtons);
   grid.append(abCard);
   function fillScenes() {
     const keep = store.sceneB;
@@ -451,7 +453,11 @@ export function createPerformance({
     const head = el('div', 'perf-row');
     head.append(enable, el('span', 'perf-lfo-name', 'LFO ' + n), target, meter);
     const body = el('div', 'perf-row perf-lfo-body');
-    body.append(shape, sync, el('span', null, 'Rate'), rate, rateOut, el('span', null, 'Depth'), depth);
+    const rateBox = el('label', 'perf-param'),
+      depthBox = el('label', 'perf-param');
+    rateBox.append(el('span', null, 'Rate'), rate, rateOut);
+    depthBox.append(el('span', null, 'Depth'), depth);
+    body.append(shape, sync, rateBox, depthBox);
     row.append(head, body);
     lfoCard.append(row);
     const commit = () => {

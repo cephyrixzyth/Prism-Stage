@@ -250,6 +250,10 @@ function mountTimeline() {
   });
 }
 const thumbCache = new Map();
+$('notice').addEventListener('click', () => {
+  clearTimeout(noticeTimer);
+  $('notice').hidden = true;
+});
 function notify(message) {
   const el = $('notice');
   el.textContent = message;
