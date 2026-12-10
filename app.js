@@ -250,6 +250,10 @@ function mountTimeline() {
   });
 }
 const thumbCache = new Map();
+$('notice').addEventListener('click', () => {
+  clearTimeout(noticeTimer);
+  $('notice').hidden = true;
+});
 function notify(message) {
   const el = $('notice');
   el.textContent = message;
@@ -1510,6 +1514,7 @@ function animate(stamp) {
     const workStart = performance.now();
     if (state.playing) takes.tick(stamp);
     const a = signal.sample(time);
+    perf.hear(a);
     followTempo(stamp, a);
     if ((state.playing || dirty) && local.shouldRender(stamp)) {
       // Freeze holds the last composite; blackout and the master look still apply to it.

@@ -21,6 +21,7 @@ import {
   describeSource,
   takeSnapshot,
   DECK_DEFAULTS,
+  isAudioShape,
 } from './performance-model.js';
 
 const el = (tag, cls, text) => {
@@ -103,8 +104,10 @@ export function createPerformance({
     controlMods = false,
     settingMods = false;
   const bpm = () => settings.values()['tempo.bpm'];
+  // The latest audio analysis frame, for LFOs that follow the music.
+  let heard = null;
   function tick(now) {
-    mods = modulation(store.lfos, now / 1000, bpm());
+    mods = modulation(store.lfos, now / 1000, bpm(), heard);
     controlMods = settingMods = false;
     for (const id of mods.keys()) {
       if (id.startsWith('control.')) controlMods = true;
@@ -267,7 +270,13 @@ export function createPerformance({
   const autoBtn = btn('xfade-auto', 'Auto crossfade to the other deck', 'Auto');
   const takeBtn = btn('xfade-take', 'Take deck B live and reset the fader', 'Take B');
   const cueLive = btn('xfade-copy', 'Load the live scene into deck B', 'A → B');
-  abButtons.append(autoBtn, takeBtn, cueLive);
+  const previewBtn = btn('deck-b-preview-toggle', 'Show deck B in a preview monitor before it goes live', 'Preview');
+  abButtons.append(autoBtn, takeBtn, cueLive, previewBtn);
+  // A small monitor of the cued deck, so a look can be checked before it is faded up.
+  const previewB = el('canvas', 'perf-preview');
+  previewB.id = 'deck-b-preview';
+  previewB.setAttribute('role', 'img');
+  previewB.setAttribute('aria-label', 'Deck B preview');
   // Deck B's own controls, so the cued look can be shaped before it goes live.
   const bControls = el('div', 'perf-deck-controls');
   const bInputs = {};
@@ -297,7 +306,15 @@ export function createPerformance({
       paint(r, store.controlsB[key]);
     }
   }
-  abCard.append(deckA, fader, deckB, bControls, abButtons);
+  const faderRow = el('div', 'perf-xfade');
+  faderRow.append(el('span', null, 'A'), fader, el('span', null, 'B'));
+  abCard.append(deckA, faderRow, deckB, previewB, bControls, abButtons);
+  on(previewBtn, 'click', () => {
+    store.previewB = !store.previewB;
+    syncAB();
+    save();
+    invalidate();
+  });
   grid.append(abCard);
   function fillScenes() {
     const keep = store.sceneB;
@@ -313,6 +330,7 @@ export function createPerformance({
   on(bSelect, 'pointerdown', fillScenes);
   on(bSelect, 'change', () => {
     store.sceneB = bSelect.value;
+    syncAB();
     disposeB();
     save();
     invalidate();
@@ -402,11 +420,17 @@ export function createPerformance({
     const name = sceneName(currentScene());
     if (aName.textContent !== name) aName.textContent = name;
     autoBtn.setAttribute('aria-pressed', String(!!autoXfade));
+    previewBtn.setAttribute('aria-pressed', String(store.previewB));
+    previewB.hidden = !(store.previewB && store.sceneB);
   }
-  // Draws deck B over the program at the crossfader level (plus any LFO on it).
-  function compositeB(time, audio, frozen, now) {
-    const x = applyOffset('perf.crossfader', store.crossfader, mods.get('perf.crossfader') || 0);
-    if (x <= 0 || !store.sceneB) {
+  // Draws deck B over the program at the crossfader level (plus any LFO on it),
+  // and into the preview monitor while that is on. A blacked-out program still
+  // updates the preview, so the next look can be checked in the dark.
+  let previewAge = 0;
+  function compositeB(time, audio, frozen, now, black = false) {
+    const x = black ? 0 : applyOffset('perf.crossfader', store.crossfader, mods.get('perf.crossfader') || 0);
+    const previewing = store.previewB && !!store.sceneB && !previewB.hidden;
+    if ((x <= 0 && !previewing) || !store.sceneB) {
       if (bDeck && now - bIdle > 3000) disposeB();
       return;
     }
@@ -423,6 +447,14 @@ export function createPerformance({
       }
     }
     if (!frozen) bDeck.render(time, audio);
+    if (previewing && now - previewAge > 40) {
+      previewAge = now;
+      const w = previewB.clientWidth || 320,
+        h = Math.round((w * program.height) / program.width);
+      if (previewB.width !== w || previewB.height !== h) Object.assign(previewB, { width: w, height: h });
+      previewB.getContext('2d').drawImage(bDeck.canvas, 0, 0, w, h);
+    }
+    if (x <= 0) return;
     const ctx = program.getContext('2d');
     ctx.save();
     ctx.globalAlpha = x;
@@ -451,7 +483,11 @@ export function createPerformance({
     const head = el('div', 'perf-row');
     head.append(enable, el('span', 'perf-lfo-name', 'LFO ' + n), target, meter);
     const body = el('div', 'perf-row perf-lfo-body');
-    body.append(shape, sync, el('span', null, 'Rate'), rate, rateOut, el('span', null, 'Depth'), depth);
+    const rateBox = el('label', 'perf-param'),
+      depthBox = el('label', 'perf-param');
+    rateBox.append(el('span', null, 'Rate'), rate, rateOut);
+    depthBox.append(el('span', null, 'Depth'), depth);
+    body.append(shape, sync, rateBox, depthBox);
     row.append(head, body);
     lfoCard.append(row);
     const commit = () => {
@@ -483,8 +519,10 @@ export function createPerformance({
     r.depth.value = lfo.depth;
     paint(r.rate, lfo.rate / 4);
     paint(r.depth, lfo.depth);
-    r.rate.disabled = lfo.sync !== '0';
-    r.rateOut.textContent = lfo.sync === '0' ? lfo.rate.toFixed(2) + ' Hz' : 'synced';
+    const audio = isAudioShape(lfo.shape);
+    r.rate.disabled = audio || lfo.sync !== '0';
+    r.sync.disabled = audio;
+    r.rateOut.textContent = audio ? 'audio' : lfo.sync === '0' ? lfo.rate.toFixed(2) + ' Hz' : 'synced';
     r.row.classList.toggle('active', lfo.on);
   }
   let meterAge = 0,
@@ -495,8 +533,12 @@ export function createPerformance({
       ctx.clearRect(0, 0, 48, 16);
       if (!lfo.on) return;
       const t = TARGET.get(lfo.target);
-      const offset = mods.get(lfo.target) || 0;
-      const x = 24 + (offset / ((t.max - t.min) / 2 || 1)) * 22;
+      const offset = mods.get(lfo.target) || 0,
+        span = t.max - t.min || 1;
+      // Audio offsets only push up, so their meter runs from the left edge.
+      const x = isAudioShape(lfo.shape)
+        ? 4 + Math.min(1, Math.max(0, offset / span)) * 40
+        : 24 + Math.max(-1, Math.min(1, offset / (span / 2))) * 22;
       ctx.fillStyle = '#41473e';
       ctx.fillRect(2, 7, 44, 2);
       ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#e8ba7c';
@@ -1009,9 +1051,12 @@ export function createPerformance({
     values,
     controls,
     tick,
+    hear(audio) {
+      heard = audio;
+    },
     // After the program composite and before the master look.
     composite(time, audio, black, frozen, now) {
-      if (black) return;
+      if (black) return compositeB(time, audio, frozen, now, true);
       compositeB(time, audio, frozen, now);
       strobe(now);
     },

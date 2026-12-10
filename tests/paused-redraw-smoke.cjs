@@ -56,7 +56,14 @@ async function test() {
       player.render(1.9);
       await seeked;
       player.render(1.9);
-      const afterSeek = center();
+      let afterSeek = center();
+      // The output page can ask for frames of its own while it starts, so the request above
+      // may come before the seek lands. The player must still ask again once it does.
+      for (let i = 0; i < 4 && !(afterSeek[2] > 180); i++) {
+        await nextRequest();
+        player.render(1.9);
+        afterSeek = center();
+      }
       // Rendering the same paused time again must settle, not seek and request forever.
       const settled = requests;
       player.render(1.9);

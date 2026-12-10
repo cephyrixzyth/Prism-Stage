@@ -645,6 +645,29 @@ html.ls-presenting body {
 .perf-lfo-meter {
   margin-left: auto;
 }
+.perf-param {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.perf-param > span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.perf-param input {
+  flex: 1 1 auto;
+  min-width: 60px;
+}
+.perf-xfade {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 550 11px var(--font);
+  color: var(--muted);
+}
+
 .perf-mappings ul {
   list-style: none;
   margin: 0;
@@ -720,11 +743,28 @@ html.learning .learn-pending {
   height: 6px;
   margin: 6px 0;
 }
+.perf-panel .perf-xfade input[type='range'].perf-fader {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
 .perf-mappings {
   grid-column: 1 / -1;
 }
 
 /* Deck B controls */
+.perf-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: auto 16 / 9;
+  height: auto;
+  background: #000;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.perf-preview[hidden] {
+  display: none;
+}
 .perf-deck-controls {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

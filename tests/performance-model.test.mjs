@@ -13,6 +13,7 @@ import {
   sanitizePerformance,
   strobeLit,
   strobeRate,
+  isAudioShape,
 } from '../performance-model.js';
 import { defaults } from '../settings.js';
 
@@ -44,6 +45,28 @@ test('modulation sums LFOs per target and clamps to the range', () => {
   assert.ok(!m.has('look.dimmer'));
   assert.equal(applyOffset('control.hue', 0.5, 0.75), 1);
   assert.equal(applyOffset('look.hue', 170, 50), 180);
+});
+
+test('audio LFOs follow their band and stay put in silence', () => {
+  const lfos = [
+    { on: true, target: 'control.intensity', shape: 'audio-bass', sync: '4', rate: 1, depth: 0.5 },
+    { on: true, target: 'look.hue', shape: 'audio-treble', sync: '0', rate: 1, depth: 1 },
+    { on: true, target: 'control.scale', shape: 'audio-hit', sync: '0', rate: 1, depth: 1 },
+  ];
+  const loud = modulation(lfos, 3.7, 120, { bass: 0.8, treble: 0.25, hit: 2, level: 0.5, mid: 0.1 });
+  assert.ok(Math.abs(loud.get('control.intensity') - 0.4) < 1e-9);
+  assert.equal(loud.get('look.hue'), 90);
+  assert.equal(loud.get('control.scale'), 1, 'band values are clamped to 0..1');
+  for (const audio of [null, { bass: 0, treble: 0, hit: 0 }, { bass: NaN }]) {
+    const quiet = modulation(lfos, 1, 120, audio);
+    assert.equal(quiet.get('control.intensity'), 0);
+  }
+  assert.ok(isAudioShape('audio-mid'));
+  assert.ok(!isAudioShape('sine'));
+  const clean = sanitizePerformance({ lfos: [{ on: true, target: 'control.hue', shape: 'audio-level', sync: '0', rate: 1, depth: 1 }] });
+  assert.equal(clean.lfos[0].shape, 'audio-level');
+  assert.equal(sanitizePerformance({ previewB: true }).previewB, true);
+  assert.equal(sanitizePerformance({ previewB: 'yes' }).previewB, false);
 });
 
 test('macro ranges map onto target units', () => {

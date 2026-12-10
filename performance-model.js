@@ -30,7 +30,19 @@ export const SHAPES = [
   ['square', 'Square'],
   ['random', 'Random steps'],
   ['smooth', 'Smooth random'],
+  ['audio-level', 'Follow audio level'],
+  ['audio-bass', 'Follow bass'],
+  ['audio-mid', 'Follow mids'],
+  ['audio-treble', 'Follow treble'],
+  ['audio-hit', 'Follow beat hits'],
 ];
+// Audio shapes push the target up from its set value as the band gets louder,
+// and leave it alone in silence. Rate and tempo sync do not apply to them.
+export const isAudioShape = (shape) => typeof shape === 'string' && shape.startsWith('audio-');
+const band = (audio, shape) => {
+  const v = audio ? audio[shape.slice(6)] : 0;
+  return typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : 0;
+};
 // Beat-synced LFO cycle lengths in beats; '0' means free-running in hertz.
 export const SYNCS = [
   ['0', 'Free (Hz)'],
@@ -67,6 +79,7 @@ export function defaultPerformance() {
     })),
     crossfader: 0,
     sceneB: '',
+    previewB: false,
     controlsB: { ...DECK_DEFAULTS },
     snapshots: Array.from({ length: SNAPSHOT_COUNT }, () => null),
     bindings: [],
@@ -142,6 +155,7 @@ export function sanitizePerformance(raw) {
     });
   base.crossfader = num(raw.crossfader, 0, 1, 0);
   base.sceneB = text(raw.sceneB, 200, '');
+  base.previewB = raw.previewB === true;
   base.controlsB = deckControls(raw.controlsB);
   if (Array.isArray(raw.snapshots))
     base.snapshots = base.snapshots.map((_, i) => sanitizeSnapshot(raw.snapshots[i], i));
@@ -191,14 +205,17 @@ export function lfoHz(lfo, bpm) {
   return beats > 0 ? bpm / 60 / beats : lfo.rate;
 }
 
-// Sum of active LFO offsets per target, in target units.
-export function modulation(lfos, seconds, bpm) {
+// Sum of active LFO offsets per target, in target units. audio is the current
+// analysis frame ({ level, bass, mid, treble, hit } in 0..1) for the audio shapes.
+export function modulation(lfos, seconds, bpm, audio = null) {
   const out = new Map();
   for (const lfo of lfos) {
     if (!lfo.on || !lfo.depth) continue;
     const t = TARGET.get(lfo.target);
     if (!t) continue;
-    const offset = (lfoValue(lfo.shape, seconds * lfoHz(lfo, bpm)) * lfo.depth * (t.max - t.min)) / 2;
+    const offset = isAudioShape(lfo.shape)
+      ? band(audio, lfo.shape) * lfo.depth * (t.max - t.min)
+      : (lfoValue(lfo.shape, seconds * lfoHz(lfo, bpm)) * lfo.depth * (t.max - t.min)) / 2;
     out.set(t.id, (out.get(t.id) || 0) + offset);
   }
   return out;
