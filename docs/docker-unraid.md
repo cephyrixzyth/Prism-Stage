@@ -2,7 +2,7 @@
 
 Run on a trusted LAN with `docker run -d --name prism-stage --restart unless-stopped -p 4863:4863 ghcr.io/cephyrixzyth/prism-stage:latest`. Open `http://SERVER:4863/` for the browser studio. In Unraid, use bridge networking and map host TCP port 4863 to container TCP port 4863. The same image runs as a non-root user with no special devices or volume mounts.
 
-Docker Hub also publishes the same image as `cephyrixzyth/prism-stage:0.1.0` or `cephyrixzyth/prism-stage:latest`.
+Docker Hub also publishes the same image as `cephyrixzyth/prism-stage:latest`, or pin a release such as `cephyrixzyth/prism-stage:0.1.1`. Release numbers are listed under the repository's tags.
 
 The browser does the rendering and keeps shows, media, and settings in its own storage. Export shows with media for backup or transfer. Use one consistent browser address. A change of hostname, port, or protocol creates a separate storage origin.
 

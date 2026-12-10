@@ -111,7 +111,7 @@ In the Workshop's ISF shader layer, paste single-pass Shadertoy code (anything w
 
 ## Prism into OBS, Zoom, streams and NDI
 
-Browsers cannot send Syphon, Spout or NDI directly, but OBS Studio can carry Prism anywhere:
+Prism Stage can send NDI, Spout and Syphon itself through the launcher; see [Sharing the picture with other video software](integrations.md#sharing-the-picture-with-other-video-software). OBS is still the route into Zoom, Teams, Meet and streams, and works without installing anything in Prism:
 
 1. Open a projector window (**O**) or use **Present here** in a browser window without fullscreen.
 2. In OBS, add a **Window Capture** (macOS: *macOS Screen Capture* with the window) of that projector window. Crop the title bar if needed.
@@ -133,4 +133,4 @@ OSC, a REST API, a phone and tablet remote, DMX lights over Art-Net or sACN, and
 
 ## Not built yet
 
-Ableton Link, Syphon, Spout and NDI output (use OBS, above), Pioneer and Denon DJ sync, and AI camera effects such as background removal need native code or large models that this browser app does not include.
+Denon DJ sync, NDI receiving and Pioneer CDJ track data such as titles and waveforms are not built in. Ableton Link, Pro DJ Link, NDI, Spout and Syphon output and camera person effects are in [Tempo sync, video sharing and camera effects](integrations.md).

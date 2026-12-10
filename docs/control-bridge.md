@@ -150,9 +150,9 @@ broadcast otherwise), and sACN multicast goes out of that adapter.
 
 Most network projectors support PJ-Link class 1 on port 4352. **Add projector**, enter its IP address and its PJ-Link password if one is set, then use **On**, **Standby**, **Close shutter**, **Open shutter**, **Status**, **Errors** and **Lamp hours**. **Switch input** takes the two-digit PJ-Link input number, for example 31 for HDMI 1 on many models. The **All projectors** buttons act on every projector in the list. Passwords are stored in this browser and included in exported rig files.
 
-## Not possible from the browser
+## Tempo sync and video sharing
 
-Ableton Link, Syphon, Spout and NDI output, and Pioneer or Denon DJ sync need native code that a browser and the standard-library launcher cannot provide. Use OBS for Syphon, Spout and NDI as described in [Performing](performing.md).
+Ableton Link, Pioneer Pro DJ Link, and NDI, Spout and Syphon output also run through the launcher. Setup is in [Tempo sync, video sharing and camera effects](integrations.md). Denon DJ sync is not built in.
 
 ## Verification
 
