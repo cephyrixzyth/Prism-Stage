@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict'),
   fs = require('node:fs/promises');
 const { chromium } = require(process.env.PRISM_PLAYWRIGHT || 'playwright');
-const base = process.env.PRISM_URL || 'http://127.0.0.1:4885/',
+const base = process.env.PRISM_URL || 'http://127.0.0.1:4863/',
   ip = process.env.PRISM_LAN_IP || '127.0.0.1';
 const selector = (page, key) => page.locator('[data-role="' + key + '"]');
 async function exportShow(stage) {

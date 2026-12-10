@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { chromium } = require(process.env.PRISM_PLAYWRIGHT || 'playwright');
-const base = process.env.PRISM_URL || 'http://127.0.0.1:4885/';
+const base = process.env.PRISM_URL || 'http://127.0.0.1:4863/';
 const ip = process.env.PRISM_LAN_IP || '127.0.0.1';
 const field = (page, name) => page.locator('[data-lan="' + name + '"]');
 async function code(loc) {

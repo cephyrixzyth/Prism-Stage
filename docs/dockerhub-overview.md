@@ -7,7 +7,7 @@ Prism Stage is a browser studio for audio-reactive visuals, live cues, and proje
 ## Quick start
 
 ```sh
-docker run -d --name prism-stage --restart unless-stopped -p 4863:4863 cephyrixzyth/prism-stage:0.1.0
+docker run -d --name prism-stage --restart unless-stopped -p 4863:4863 cephyrixzyth/prism-stage:0.1.1
 ```
 
 Open `http://SERVER:4863/` from your workstation. In Unraid, use bridge networking and map host TCP port 4863 to container TCP port 4863. Export shows with their media for backups. Browser storage is scoped to the address, port, and protocol you use to open the studio.

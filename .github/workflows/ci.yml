@@ -1,0 +1,70 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node --test --test-timeout=30000 tests/*.test.mjs
+      - run: python -m unittest discover -s tests
+
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_VERSION: 1.63.0
+      PRISM_URL: http://127.0.0.1:4863/
+      PRISM_READY_TIMEOUT: '180000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock "playwright@$PLAYWRIGHT_VERSION"
+          npx playwright install --with-deps chromium
+      - name: Start the studio
+        run: |
+          python launch.py --no-browser > launcher.log 2>&1 &
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 3 http://127.0.0.1:4863/ -o /dev/null
+      - name: Seek probe (temporary)
+        continue-on-error: true
+        run: |
+          node .github/ci-debug/seek-probe.cjs
+          for i in 1 2 3; do node tests/paused-redraw-smoke.cjs 2>&1 | grep -E 'passed|blue frame' || true; done
+      # A core set of browser checks that run reliably without a GPU, about two minutes in all.
+      # The rest of tests/*.cjs can be run locally against a started studio.
+      - name: Browser smoke tests
+        run: |
+          for t in studio-smoke features-smoke compact-layout-smoke connections-smoke \
+                   show-autosave-smoke routing-list-smoke review-fixes-smoke paused-redraw-smoke \
+                   receiver-lifecycle-smoke show-clock-smoke performance-smoke; do
+            echo "::group::$t"
+            node "tests/$t.cjs"
+            echo "::endgroup::"
+          done
+      - name: Launcher log
+        if: failure()
+        run: cat launcher.log
