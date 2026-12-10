@@ -270,7 +270,13 @@ export function createPerformance({
   const autoBtn = btn('xfade-auto', 'Auto crossfade to the other deck', 'Auto');
   const takeBtn = btn('xfade-take', 'Take deck B live and reset the fader', 'Take B');
   const cueLive = btn('xfade-copy', 'Load the live scene into deck B', 'A → B');
-  abButtons.append(autoBtn, takeBtn, cueLive);
+  const previewBtn = btn('deck-b-preview-toggle', 'Show deck B in a preview monitor before it goes live', 'Preview');
+  abButtons.append(autoBtn, takeBtn, cueLive, previewBtn);
+  // A small monitor of the cued deck, so a look can be checked before it is faded up.
+  const previewB = el('canvas', 'perf-preview');
+  previewB.id = 'deck-b-preview';
+  previewB.setAttribute('role', 'img');
+  previewB.setAttribute('aria-label', 'Deck B preview');
   // Deck B's own controls, so the cued look can be shaped before it goes live.
   const bControls = el('div', 'perf-deck-controls');
   const bInputs = {};
@@ -302,7 +308,13 @@ export function createPerformance({
   }
   const faderRow = el('div', 'perf-xfade');
   faderRow.append(el('span', null, 'A'), fader, el('span', null, 'B'));
-  abCard.append(deckA, faderRow, deckB, bControls, abButtons);
+  abCard.append(deckA, faderRow, deckB, previewB, bControls, abButtons);
+  on(previewBtn, 'click', () => {
+    store.previewB = !store.previewB;
+    syncAB();
+    save();
+    invalidate();
+  });
   grid.append(abCard);
   function fillScenes() {
     const keep = store.sceneB;
@@ -318,6 +330,7 @@ export function createPerformance({
   on(bSelect, 'pointerdown', fillScenes);
   on(bSelect, 'change', () => {
     store.sceneB = bSelect.value;
+    syncAB();
     disposeB();
     save();
     invalidate();
@@ -407,11 +420,17 @@ export function createPerformance({
     const name = sceneName(currentScene());
     if (aName.textContent !== name) aName.textContent = name;
     autoBtn.setAttribute('aria-pressed', String(!!autoXfade));
+    previewBtn.setAttribute('aria-pressed', String(store.previewB));
+    previewB.hidden = !(store.previewB && store.sceneB);
   }
-  // Draws deck B over the program at the crossfader level (plus any LFO on it).
-  function compositeB(time, audio, frozen, now) {
-    const x = applyOffset('perf.crossfader', store.crossfader, mods.get('perf.crossfader') || 0);
-    if (x <= 0 || !store.sceneB) {
+  // Draws deck B over the program at the crossfader level (plus any LFO on it),
+  // and into the preview monitor while that is on. A blacked-out program still
+  // updates the preview, so the next look can be checked in the dark.
+  let previewAge = 0;
+  function compositeB(time, audio, frozen, now, black = false) {
+    const x = black ? 0 : applyOffset('perf.crossfader', store.crossfader, mods.get('perf.crossfader') || 0);
+    const previewing = store.previewB && !!store.sceneB && !previewB.hidden;
+    if ((x <= 0 && !previewing) || !store.sceneB) {
       if (bDeck && now - bIdle > 3000) disposeB();
       return;
     }
@@ -428,6 +447,14 @@ export function createPerformance({
       }
     }
     if (!frozen) bDeck.render(time, audio);
+    if (previewing && now - previewAge > 40) {
+      previewAge = now;
+      const w = previewB.clientWidth || 320,
+        h = Math.round((w * program.height) / program.width);
+      if (previewB.width !== w || previewB.height !== h) Object.assign(previewB, { width: w, height: h });
+      previewB.getContext('2d').drawImage(bDeck.canvas, 0, 0, w, h);
+    }
+    if (x <= 0) return;
     const ctx = program.getContext('2d');
     ctx.save();
     ctx.globalAlpha = x;
@@ -1029,7 +1056,7 @@ export function createPerformance({
     },
     // After the program composite and before the master look.
     composite(time, audio, black, frozen, now) {
-      if (black) return;
+      if (black) return compositeB(time, audio, frozen, now, true);
       compositeB(time, audio, frozen, now);
       strobe(now);
     },

@@ -79,6 +79,7 @@ export function defaultPerformance() {
     })),
     crossfader: 0,
     sceneB: '',
+    previewB: false,
     controlsB: { ...DECK_DEFAULTS },
     snapshots: Array.from({ length: SNAPSHOT_COUNT }, () => null),
     bindings: [],
@@ -154,6 +155,7 @@ export function sanitizePerformance(raw) {
     });
   base.crossfader = num(raw.crossfader, 0, 1, 0);
   base.sceneB = text(raw.sceneB, 200, '');
+  base.previewB = raw.previewB === true;
   base.controlsB = deckControls(raw.controlsB);
   if (Array.isArray(raw.snapshots))
     base.snapshots = base.snapshots.map((_, i) => sanitizeSnapshot(raw.snapshots[i], i));

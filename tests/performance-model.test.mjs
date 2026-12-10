@@ -65,6 +65,8 @@ test('audio LFOs follow their band and stay put in silence', () => {
   assert.ok(!isAudioShape('sine'));
   const clean = sanitizePerformance({ lfos: [{ on: true, target: 'control.hue', shape: 'audio-level', sync: '0', rate: 1, depth: 1 }] });
   assert.equal(clean.lfos[0].shape, 'audio-level');
+  assert.equal(sanitizePerformance({ previewB: true }).previewB, true);
+  assert.equal(sanitizePerformance({ previewB: 'yes' }).previewB, false);
 });
 
 test('macro ranges map onto target units', () => {

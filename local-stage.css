@@ -753,6 +753,18 @@ html.learning .learn-pending {
 }
 
 /* Deck B controls */
+.perf-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: auto 16 / 9;
+  height: auto;
+  background: #000;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.perf-preview[hidden] {
+  display: none;
+}
 .perf-deck-controls {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

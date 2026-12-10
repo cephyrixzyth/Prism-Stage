@@ -76,6 +76,29 @@ async function test() {
       return { value: o.value, name: o.text.split(' · ')[0] };
     });
     await p.selectOption('#deck-b', choice.value);
+    // The preview monitor shows deck B while the fader is still at A, and in a blackout.
+    assert.ok(await p.isHidden('#deck-b-preview'));
+    await p.click('#deck-b-preview-toggle');
+    assert.equal(await p.getAttribute('#deck-b-preview-toggle', 'aria-pressed'), 'true');
+    const previewLit = () =>
+      p.waitForFunction(() => {
+        const c = document.getElementById('deck-b-preview');
+        if (c.hidden || !c.width) return false;
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 16) sum += d[i] + d[i + 1] + d[i + 2];
+        return sum / (d.length / 16) / 765 > 0.01;
+      }, null, { timeout: 8000 });
+    await previewLit();
+    await p.click('#blackout');
+    await p.evaluate(() => {
+      const c = document.getElementById('deck-b-preview');
+      c.getContext('2d').clearRect(0, 0, c.width, c.height);
+    });
+    await previewLit();
+    await p.click('#blackout');
+    await p.click('#deck-b-preview-toggle');
+    assert.ok(await p.isHidden('#deck-b-preview'));
     await p.fill('#crossfader', '1');
     await p.waitForTimeout(200);
     await p.click('#xfade-take');
