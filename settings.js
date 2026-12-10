@@ -118,6 +118,7 @@ export const SECTIONS = [
     description: 'How the program animates. Speed and dimmer are also on the Live stage.',
     items: [
       { key: 'playback.speed', label: 'Animation speed', type: 'range', min: 0.1, max: 4, step: 0.05, default: 1, unit: '×' },
+      { key: 'fx.crt', label: 'CRT screen', type: 'range', min: 0, max: 1, step: 0.01, default: 0, unit: '%' },
       { key: 'playback.fpsCap', label: 'Frame rate limit', type: 'select', default: '0',
         options: [['0', 'Display rate'], ['60', '60 fps'], ['50', '50 fps'], ['30', '30 fps'], ['25', '25 fps'], ['24', '24 fps'], ['15', '15 fps (low power)']] },
       { key: 'quality.preset', label: 'Quality preset', type: 'select', default: 'custom',

@@ -100,12 +100,22 @@ async function test() {
     // Master effects and text overlay paint without errors; Shift+X clears effects.
     await p.evaluate(() => {
       const s = JSON.parse(localStorage.getItem('prism-stage.settings.v1') || '{}');
-      Object.assign(s, { 'fx.kaleido': 6, 'fx.split': 0.3, 'fx.trails': 0.5, 'ui.hud': true });
+      Object.assign(s, { 'fx.kaleido': 6, 'fx.split': 0.3, 'fx.trails': 0.5, 'fx.crt': 1, 'ui.hud': true });
       localStorage.setItem('prism-stage.settings.v1', JSON.stringify(s));
     });
     await p.goto(url + '#stage');
     await p.reload();
     await p.waitForSelector('.perf-hud:not([hidden])');
+    // The CRT tube curve leaves the program's corners black and its centre lit.
+    await p.waitForFunction(() => {
+      const c = document.getElementById('program');
+      const ctx = c.getContext('2d');
+      const corner = ctx.getImageData(1, 1, 1, 1).data,
+        mid = ctx.getImageData(c.width >> 1, c.height >> 1, 8, 8).data;
+      let lit = 0;
+      for (let i = 0; i < mid.length; i += 4) lit = Math.max(lit, mid[i] + mid[i + 1] + mid[i + 2]);
+      return corner[0] + corner[1] + corner[2] === 0 && lit > 30;
+    }, null, { timeout: 10000 });
     await p.click('.text-overlay summary');
     await p.fill('.to-lyrics textarea', 'First line\nSecond line');
     await p.click('#text-next');
@@ -118,8 +128,9 @@ async function test() {
     await p.keyboard.press('Shift+KeyX');
     await p.keyboard.press('KeyH');
     await p.waitForTimeout(500);
-    const fx = await p.evaluate(() => JSON.parse(localStorage.getItem('prism-stage.settings.v1'))['fx.kaleido']);
-    assert.equal(fx, 0);
+    const fx = await p.evaluate(() => JSON.parse(localStorage.getItem('prism-stage.settings.v1')));
+    assert.equal(fx['fx.kaleido'], 0);
+    assert.equal(fx['fx.crt'], 0);
     assert.match(await p.textContent('.to-status'), /Hidden/);
 
     // Settings page renders the new sections.

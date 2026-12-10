@@ -1695,7 +1695,7 @@ async function start() {
       textPrev: () => textUi?.prev(),
       textClear: () => textUi?.clear(),
       fxReset: () => {
-        for (const [k, v] of Object.entries({ 'fx.mirror': 'off', 'fx.kaleido': 0, 'fx.split': 0, 'fx.splitAudio': 0, 'fx.pixel': 1, 'fx.trails': 0, 'fx.zoom': 1 }))
+        for (const [k, v] of Object.entries({ 'fx.mirror': 'off', 'fx.kaleido': 0, 'fx.split': 0, 'fx.splitAudio': 0, 'fx.pixel': 1, 'fx.trails': 0, 'fx.zoom': 1, 'fx.crt': 0 }))
           settings.set(k, v);
         notify('Master effects off.');
       },
