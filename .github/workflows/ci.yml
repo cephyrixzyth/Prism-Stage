@@ -49,6 +49,11 @@ jobs:
         run: |
           python launch.py --no-browser > launcher.log 2>&1 &
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 3 http://127.0.0.1:4863/ -o /dev/null
+      - name: Seek probe (temporary)
+        continue-on-error: true
+        run: |
+          node .github/ci-debug/seek-probe.cjs
+          for i in 1 2 3; do node tests/paused-redraw-smoke.cjs 2>&1 | grep -E 'passed|blue frame' || true; done
       # A core set of browser checks that run reliably without a GPU, about two minutes in all.
       # The rest of tests/*.cjs can be run locally against a started studio.
       - name: Browser smoke tests
