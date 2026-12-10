@@ -45,6 +45,27 @@ async function test() {
     assert.ok(await p.evaluate(() => document.querySelector('.perf-lfo').classList.contains('active')));
     await p.uncheck('#lfo-1-on');
 
+    // An LFO that follows the audio level lifts a dimmed program while sound plays.
+    await p.fill('#macro-1', '0');
+    await p.waitForTimeout(200);
+    assert.ok((await level()) < 0.01, 'dimmer at zero before the audio LFO');
+    await p.selectOption('#lfo-1-shape', 'audio-level');
+    await p.selectOption('#lfo-1-target', 'look.dimmer');
+    await p.check('#lfo-1-on');
+    assert.ok(await p.isDisabled('#lfo-1-rate'), 'rate does not apply to an audio LFO');
+    assert.equal(await p.textContent('.perf-lfo output'), 'audio');
+    await p.waitForFunction(() => {
+      const c = document.getElementById('program');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 64) sum += d[i] + d[i + 1] + d[i + 2];
+      return sum / (d.length / 64) / 765 > 0.01;
+    }, null, { timeout: 5000 });
+    assert.equal(await p.inputValue('#master-dimmer'), '0', 'the saved dimmer is unchanged');
+    await p.uncheck('#lfo-1-on');
+    await p.selectOption('#lfo-1-shape', 'sine');
+    await p.fill('#macro-1', '1');
+
     // A/B decks: cue a scene in B, fade over, take it live.
     const choice = await p.evaluate(() => {
       const s = document.getElementById('deck-b');

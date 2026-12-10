@@ -21,6 +21,7 @@ import {
   describeSource,
   takeSnapshot,
   DECK_DEFAULTS,
+  isAudioShape,
 } from './performance-model.js';
 
 const el = (tag, cls, text) => {
@@ -103,8 +104,10 @@ export function createPerformance({
     controlMods = false,
     settingMods = false;
   const bpm = () => settings.values()['tempo.bpm'];
+  // The latest audio analysis frame, for LFOs that follow the music.
+  let heard = null;
   function tick(now) {
-    mods = modulation(store.lfos, now / 1000, bpm());
+    mods = modulation(store.lfos, now / 1000, bpm(), heard);
     controlMods = settingMods = false;
     for (const id of mods.keys()) {
       if (id.startsWith('control.')) controlMods = true;
@@ -489,8 +492,10 @@ export function createPerformance({
     r.depth.value = lfo.depth;
     paint(r.rate, lfo.rate / 4);
     paint(r.depth, lfo.depth);
-    r.rate.disabled = lfo.sync !== '0';
-    r.rateOut.textContent = lfo.sync === '0' ? lfo.rate.toFixed(2) + ' Hz' : 'synced';
+    const audio = isAudioShape(lfo.shape);
+    r.rate.disabled = audio || lfo.sync !== '0';
+    r.sync.disabled = audio;
+    r.rateOut.textContent = audio ? 'audio' : lfo.sync === '0' ? lfo.rate.toFixed(2) + ' Hz' : 'synced';
     r.row.classList.toggle('active', lfo.on);
   }
   let meterAge = 0,
@@ -501,8 +506,12 @@ export function createPerformance({
       ctx.clearRect(0, 0, 48, 16);
       if (!lfo.on) return;
       const t = TARGET.get(lfo.target);
-      const offset = mods.get(lfo.target) || 0;
-      const x = 24 + (offset / ((t.max - t.min) / 2 || 1)) * 22;
+      const offset = mods.get(lfo.target) || 0,
+        span = t.max - t.min || 1;
+      // Audio offsets only push up, so their meter runs from the left edge.
+      const x = isAudioShape(lfo.shape)
+        ? 4 + Math.min(1, Math.max(0, offset / span)) * 40
+        : 24 + Math.max(-1, Math.min(1, offset / (span / 2))) * 22;
       ctx.fillStyle = '#41473e';
       ctx.fillRect(2, 7, 44, 2);
       ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#e8ba7c';
@@ -1015,6 +1024,9 @@ export function createPerformance({
     values,
     controls,
     tick,
+    hear(audio) {
+      heard = audio;
+    },
     // After the program composite and before the master look.
     composite(time, audio, black, frozen, now) {
       if (black) return;
