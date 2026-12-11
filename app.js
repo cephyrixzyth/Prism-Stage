@@ -488,18 +488,46 @@ function outputSummary() {
 const mappingControls = document.createElement('div'),
   remoteControls = document.createElement('div');
 remoteControls.id = 'remote-mapping';
-$('mapping-page').append(mappingControls, remoteControls);
+// Undo and redo for projection mapping: the same history as the cue list, kept
+// over the mapping without the selected output, so picking an output is not a step.
+const mappingHistory = createCueHistory();
+const mappingTools = document.createElement('div');
+mappingTools.className = 'mapping-history';
+mappingTools.innerHTML =
+  '<button id="mapping-undo" class="secondary" title="Undo the last mapping change (Ctrl+Z)" disabled>Undo</button>' +
+  '<button id="mapping-redo" class="secondary" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>';
+$('mapping-page').append(mappingTools, mappingControls, remoteControls);
+const mappingState = (conf) => ({ ...conf, selected: 0 });
+function syncMappingUndo() {
+  $('mapping-undo').disabled = !mappingHistory.canUndo;
+  $('mapping-redo').disabled = !mappingHistory.canRedo;
+}
+function stepMappingHistory(direction) {
+  const next = direction < 0 ? mappingHistory.undo() : mappingHistory.redo();
+  if (!next) return;
+  const selected = projection.serialize().selected;
+  projection.restore({ ...next, selected: Math.min(selected, next.outputs.length - 1) });
+  mappingHistory.track(mappingState(projection.serialize()));
+  outputSummary();
+  changed();
+  syncMappingUndo();
+  notify(direction < 0 ? 'Undid the last mapping change.' : 'Redid the mapping change.');
+}
+$('mapping-undo').onclick = () => stepMappingHistory(-1);
+$('mapping-redo').onclick = () => stepMappingHistory(1);
 projection = createProjection({
   container: mappingControls,
   getFrame: () => preview,
   isBlackout: () => state.blackout,
   onStatus: notify,
   windowFeatures: () => local?.windowFeatures() || 'popup,width=960,height=540',
-  onChange: () => {
+  onChange: (conf) => {
+    if (mappingHistory.track(mappingState(conf))) syncMappingUndo();
     outputSummary();
     changed();
   },
 });
+mappingHistory.reset(mappingState(projection.serialize()));
 outputSummary();
 import('./remote.js')
   .then(({ createRemote }) => {
@@ -1100,6 +1128,8 @@ function applyShow(show) {
     show.factoryScenes.get(show.scene) || [...PRESETS, ...show.assets].find((p) => p.id === show.scene);
   const deck = create(preset, show.resolution, show.controls);
   projection.restore(show.projection);
+  mappingHistory.reset(mappingState(projection.serialize()));
+  syncMappingUndo();
   factoryScenes = show.factoryScenes;
   mixer.take(deck, 0);
   thumbCache.clear();
@@ -1311,11 +1341,12 @@ function bind() {
   $('cue-redo').onclick = () => stepCueHistory(1);
   // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) on the Cue list page, outside text fields.
   window.addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || $('cues-page').hidden || typingTarget(e.target)) return;
+    const page = !$('cues-page').hidden ? stepCueHistory : !$('mapping-page').hidden ? stepMappingHistory : null;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || !page || typingTarget(e.target)) return;
     const redo = (e.code === 'KeyZ' && e.shiftKey) || (e.code === 'KeyY' && !e.shiftKey);
     if (!redo && !(e.code === 'KeyZ' && !e.shiftKey)) return;
     e.preventDefault();
-    stepCueHistory(redo ? 1 : -1);
+    page(redo ? 1 : -1);
   });
   $('add-cue').onclick = () => {
     if (state.cues.length >= 256) return notify('The cue list holds up to 256 entries.');
