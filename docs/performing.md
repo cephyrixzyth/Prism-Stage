@@ -63,6 +63,7 @@ The library's marks filter (beside the engine filter) shows rated scenes, a colo
 - Kaleidoscope with 2 to 16 segments and a spin rate
 - RGB split, fixed or driven by the bass
 - Pixelate, trails and zoom
+- CRT screen: a curved tube with scanlines, an RGB aperture mask and darker edges, from subtle to full
 
 **Shift X** turns every master effect off. Each slider has an id, so **Learn** can map them to MIDI knobs or keys.
 
