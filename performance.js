@@ -22,6 +22,11 @@ import {
   takeSnapshot,
   DECK_DEFAULTS,
   isAudioShape,
+  LFO_PRESETS,
+  MACRO_PRESETS,
+  lfoPreset,
+  macroPreset,
+  savePreset,
 } from './performance-model.js';
 
 const el = (tag, cls, text) => {
@@ -56,7 +61,7 @@ const paint = (input, fraction) => input.style.setProperty('--value', Math.round
 
 const LEARNABLE =
   'input[type=range][id],input[type=checkbox][id],input[type=number][id],select[id],button[id]';
-const NOT_LEARNABLE = '#learn-toggle,#learn-clear,.st-key,.ls-help,.perf-mappings,[type=file]';
+const NOT_LEARNABLE = '#learn-toggle,#learn-clear,.st-key,.ls-help,.perf-mappings,.perf-preset,[type=file]';
 
 export function createPerformance({
   settings,
@@ -97,6 +102,54 @@ export function createPerformance({
     target.addEventListener(type, fn, opts);
     disposers.push(() => target.removeEventListener(type, fn, opts));
   };
+
+  // ── Presets ── A menu per LFO and per macro: built-in settings, the
+  // operator's saved ones, Save current settings, and Remove for saved ones.
+  const presetMenus = { lfo: new Set(), macro: new Set() };
+  function presetMenu(kind, id, label, onApply, current) {
+    const menu = el('select', 'perf-preset');
+    menu.id = id;
+    menu.setAttribute('aria-label', label);
+    const fill = () => {
+      const saved = store.presets[kind];
+      const group = (name, items) => {
+        const g = el('optgroup');
+        g.label = name;
+        for (const [v, l] of items) g.append(new Option(l, v));
+        return g;
+      };
+      menu.replaceChildren(
+        new Option('Presets…', ''),
+        group('Built in', (kind === 'lfo' ? LFO_PRESETS : MACRO_PRESETS).map(([v, l]) => [v, l])),
+      );
+      if (saved.length) menu.append(group('Saved', saved.map((p) => ['saved:' + p.name, p.name])));
+      menu.append(new Option('Save current settings as a preset', '__save'));
+      if (saved.length) menu.append(group('Remove saved', saved.map((p) => ['remove:' + p.name, 'Remove ' + p.name])));
+      menu.value = '';
+    };
+    presetMenus[kind].add(fill);
+    fill();
+    menu.addEventListener('change', () => {
+      const v = menu.value;
+      menu.value = '';
+      if (!v) return;
+      if (v === '__save') {
+        const { presets, name } = savePreset(store.presets, kind, current());
+        store.presets = presets;
+        notify?.('Saved preset ' + name + '.');
+      } else if (v.startsWith('remove:')) {
+        store.presets = { ...store.presets, [kind]: store.presets[kind].filter((p) => p.name !== v.slice(7)) };
+      } else {
+        const preset = kind === 'lfo' ? lfoPreset(v, store.presets) : macroPreset(v, store.presets);
+        if (preset) onApply(preset);
+        save();
+        return;
+      }
+      save();
+      for (const f of presetMenus[kind]) f();
+    });
+    return { menu, dispose: () => presetMenus[kind].delete(fill) };
+  }
 
   // ── Per-frame modulation ──────────────────────────────────────────────
   let mods = new Map(),
@@ -183,7 +236,10 @@ export function createPerformance({
   macroCard.append(knobs, assign);
   grid.append(macroCard);
   const targetOptions = [['', 'Nothing'], ...TARGETS.map(([id, label]) => [id, label])];
+  let assignMenus = [];
   function renderAssign() {
+    for (const m of assignMenus) m.dispose();
+    assignMenus = [];
     const rows = store.macros.map((m, i) => {
       const row = el('div', 'perf-assign-row');
       const name = el('input');
@@ -195,7 +251,20 @@ export function createPerformance({
         syncMacro(i);
         save();
       };
-      row.append(name);
+      const preset = presetMenu(
+        'macro',
+        'macro-' + (i + 1) + '-preset',
+        'Macro ' + (i + 1) + ' presets',
+        (p) => {
+          m.name = p.name;
+          m.targets = p.targets.slice(0, 2);
+          renderAssign();
+          syncMacro(i);
+        },
+        () => ({ name: m.name, targets: m.targets }),
+      );
+      assignMenus.push(preset);
+      row.append(name, preset.menu);
       for (let t = 0; t < 2; t++) {
         const slot = m.targets[t] || { target: '', lo: 0, hi: 1 };
         const target = select('macro-' + (i + 1) + '-target-' + (t + 1), targetOptions, 'Macro ' + (i + 1) + ' target ' + (t + 1));
@@ -229,7 +298,11 @@ export function createPerformance({
       return row;
     });
     assignBody.replaceChildren(
-      el('p', 'perf-hint', 'Each macro can drive two targets. Set the range it sweeps as a percentage of the target.'),
+      el(
+        'p',
+        'perf-hint',
+        'Each macro can drive two targets. Set the range it sweeps as a percentage of the target, or start from a preset.',
+      ),
       ...rows,
     );
   }
@@ -481,12 +554,23 @@ export function createPerformance({
     meter.height = 16;
     const rateOut = el('output');
     const head = el('div', 'perf-row');
-    head.append(enable, el('span', 'perf-lfo-name', 'LFO ' + n), target, meter);
     const body = el('div', 'perf-row perf-lfo-body');
     const rateBox = el('label', 'perf-param'),
       depthBox = el('label', 'perf-param');
     rateBox.append(el('span', null, 'Rate'), rate, rateOut);
     depthBox.append(el('span', null, 'Depth'), depth);
+    const { menu: preset } = presetMenu(
+      'lfo',
+      'lfo-' + n + '-preset',
+      'LFO ' + n + ' presets',
+      (settings) => {
+        Object.assign(lfo, settings);
+        syncLfo(i);
+        invalidate();
+      },
+      () => ({ ...lfo }),
+    );
+    head.append(enable, el('span', 'perf-lfo-name', 'LFO ' + n), target, preset, meter);
     body.append(shape, sync, rateBox, depthBox);
     row.append(head, body);
     lfoCard.append(row);

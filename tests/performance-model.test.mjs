@@ -152,3 +152,42 @@ test('mapping sources describe themselves', () => {
   assert.equal(describeSource('note:10:36'), 'Note 36 · ch 10');
   assert.equal(describeSource('key:Shift+KeyQ'), 'Key Shift Q');
 });
+
+test('LFO and macro presets are valid and apply cleanly', async () => {
+  const m = await import('../performance-model.js');
+  for (const [id] of m.LFO_PRESETS) {
+    const p = m.lfoPreset(id);
+    assert.equal(p.on, true, id);
+    assert.ok(m.TARGET.has(p.target), id);
+    assert.deepEqual(m.sanitizePerformance({ lfos: [p] }).lfos[0], p, id + ' survives sanitizing unchanged');
+  }
+  for (const [id, , raw] of m.MACRO_PRESETS) {
+    const p = m.macroPreset(id);
+    assert.ok(p.targets.length >= 1 && p.targets.length <= 2, id);
+    assert.deepEqual(p.targets, raw.targets, id + ' targets are in range');
+  }
+  assert.equal(m.lfoPreset('nope'), null);
+  assert.equal(m.macroPreset('saved:missing', { lfo: [], macro: [] }), null);
+});
+
+test('saved presets get unique readable names and survive sanitizing', async () => {
+  const m = await import('../performance-model.js');
+  let presets = { lfo: [], macro: [] };
+  const lfo = { on: true, target: 'look.hue', shape: 'smooth', sync: '0', rate: 0.5, depth: 0.4 };
+  let r = m.savePreset(presets, 'lfo', lfo);
+  assert.equal(r.name, 'Hue rotate · Smooth random · 0.50 Hz');
+  r = m.savePreset(r.presets, 'lfo', lfo);
+  assert.equal(r.name, 'Hue rotate · Smooth random · 0.50 Hz 2');
+  r = m.savePreset(r.presets, 'lfo', { ...lfo, shape: 'audio-bass' });
+  assert.equal(r.name, 'Hue rotate · Follow bass');
+  r = m.savePreset(r.presets, 'macro', { name: 'Glow', targets: [{ target: 'look.blur', lo: 0, hi: 2 }, { target: 'bogus' }] });
+  presets = r.presets;
+  assert.deepEqual(presets.macro[0], { name: 'Glow', settings: { name: 'Glow', targets: [{ target: 'look.blur', lo: 0, hi: 1 }] } });
+  assert.deepEqual(m.lfoPreset('saved:Hue rotate · Follow bass', presets).shape, 'audio-bass');
+  assert.equal(m.macroPreset('saved:Glow', presets).name, 'Glow');
+  const clean = m.sanitizePerformance({ presets: { ...presets, lfo: [...presets.lfo, { name: '' }, 7] } }).presets;
+  assert.deepEqual(clean, presets);
+  const many = Array.from({ length: 40 }, (_, i) => ({ name: 'P' + i, settings: lfo }));
+  assert.equal(m.sanitizePerformance({ presets: { lfo: many } }).presets.lfo.length, m.PRESET_LIMIT);
+  assert.deepEqual(m.sanitizePerformance(null).presets, { lfo: [], macro: [] });
+});

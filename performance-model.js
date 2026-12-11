@@ -83,6 +83,7 @@ export function defaultPerformance() {
     controlsB: { ...DECK_DEFAULTS },
     snapshots: Array.from({ length: SNAPSHOT_COUNT }, () => null),
     bindings: [],
+    presets: { lfo: [], macro: [] },
   };
 }
 
@@ -121,6 +122,100 @@ function sanitizeSnapshot(raw, i) {
   };
 }
 
+// Ready-made LFO and macro settings, in the spirit of the parameter animation
+// presets in flagship VJ tools. Applying one overwrites the slot's settings;
+// "Save as preset" keeps the operator's own (store.presets, up to PRESET_LIMIT).
+export const LFO_PRESETS = [
+  ['hue-drift', 'Slow colour drift', { target: 'look.hue', shape: 'saw', sync: '16', rate: 0.25, depth: 1 }],
+  ['breathe', 'Breathing intensity', { target: 'control.intensity', shape: 'sine', sync: '4', rate: 0.25, depth: 0.35 }],
+  ['bass-pump', 'Bass pump', { target: 'control.scale', shape: 'audio-bass', sync: '0', rate: 0.25, depth: 0.4 }],
+  ['hit-flash', 'Flash on beat hits', { target: 'look.brightness', shape: 'audio-hit', sync: '0', rate: 0.25, depth: 0.25 }],
+  ['treble-shimmer', 'Treble shimmer', { target: 'look.saturation', shape: 'audio-treble', sync: '0', rate: 0.25, depth: 0.3 }],
+  ['wander', 'Wandering motion', { target: 'control.motion', shape: 'smooth', sync: '0', rate: 0.15, depth: 0.5 }],
+  ['beat-zoom', 'Zoom on every beat', { target: 'control.scale', shape: 'ramp', sync: '1', rate: 0.25, depth: 0.3 }],
+  ['bar-steps', 'Hue steps each bar', { target: 'look.hue', shape: 'random', sync: '4', rate: 0.25, depth: 0.5 }],
+  ['soft-pulse', 'Soft focus each bar', { target: 'look.blur', shape: 'triangle', sync: '4', rate: 0.25, depth: 0.15 }],
+  ['speed-gate', 'Half-bar speed gate', { target: 'playback.speed', shape: 'square', sync: '2', rate: 0.25, depth: 0.2 }],
+];
+export const MACRO_PRESETS = [
+  ['energy', 'Energy', { name: 'Energy', targets: [{ target: 'control.intensity', lo: 0.3, hi: 1 }, { target: 'control.motion', lo: 0.2, hi: 0.9 }] }],
+  ['wash-out', 'Wash out', { name: 'Wash out', targets: [{ target: 'look.saturation', lo: 0.33, hi: 0 }, { target: 'look.brightness', lo: 0.5, hi: 0.8 }] }],
+  ['fade-black', 'Fade to black', { name: 'Fade', targets: [{ target: 'look.dimmer', lo: 1, hi: 0 }] }],
+  ['colour-wheel', 'Colour wheel', { name: 'Colour', targets: [{ target: 'control.hue', lo: 0, hi: 1 }] }],
+  ['dream', 'Dreamy blur', { name: 'Dream', targets: [{ target: 'look.blur', lo: 0, hi: 0.5 }, { target: 'look.contrast', lo: 0.5, hi: 0.4 }] }],
+  ['tempo-push', 'Tempo push', { name: 'Push', targets: [{ target: 'playback.speed', lo: 0.23, hi: 0.49 }, { target: 'control.scale', lo: 0.5, hi: 0.8 }] }],
+  ['punch', 'Punchy contrast', { name: 'Punch', targets: [{ target: 'look.contrast', lo: 0.5, hi: 0.85 }, { target: 'look.saturation', lo: 0.33, hi: 0.6 }] }],
+  ['deck-blend', 'Blend to deck B', { name: 'Deck B', targets: [{ target: 'perf.crossfader', lo: 0, hi: 1 }] }],
+];
+export const PRESET_LIMIT = 24;
+
+function sanitizeLfoSettings(r, d = defaultPerformance().lfos[0]) {
+  return {
+    target: TARGET.has(r?.target) ? r.target : d.target,
+    shape: pick(r?.shape, SHAPES, d.shape),
+    sync: pick(r?.sync, SYNCS, d.sync),
+    rate: num(r?.rate, 0.01, 10, d.rate),
+    depth: num(r?.depth, 0, 1, d.depth),
+  };
+}
+function sanitizeMacroTargets(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((t) => t && TARGET.has(t.target))
+    .slice(0, 4)
+    .map((t) => ({ target: t.target, lo: num(t.lo, 0, 1, 0), hi: num(t.hi, 0, 1, 1) }));
+}
+function sanitizePresetList(raw, settings) {
+  const seen = new Set();
+  return (Array.isArray(raw) ? raw : [])
+    .filter((p) => p && typeof p.name === 'string' && p.name.trim() && p.settings && typeof p.settings === 'object')
+    .map((p) => ({ name: p.name.trim().slice(0, 40), settings: settings(p.settings) }))
+    .filter((p) => !seen.has(p.name) && seen.add(p.name))
+    .slice(0, PRESET_LIMIT);
+}
+const sanitizeMacroPreset = (r) => ({
+  name: text(r?.name, 24, 'Macro').trim() || 'Macro',
+  targets: sanitizeMacroTargets(r?.targets),
+});
+
+// The LFO settings a preset sets (the switch turns on), or null for an unknown id.
+export function lfoPreset(id, presets = null) {
+  const own = typeof id === 'string' && id.startsWith('saved:') && presets?.lfo?.find((p) => p.name === id.slice(6));
+  const factory = LFO_PRESETS.find(([pid]) => pid === id);
+  const settings = own ? own.settings : factory?.[2];
+  return settings ? { on: true, ...sanitizeLfoSettings(settings) } : null;
+}
+export function macroPreset(id, presets = null) {
+  const own = typeof id === 'string' && id.startsWith('saved:') && presets?.macro?.find((p) => p.name === id.slice(6));
+  const factory = MACRO_PRESETS.find(([pid]) => pid === id);
+  const settings = own ? own.settings : factory?.[2];
+  return settings ? sanitizeMacroPreset(structuredClone(settings)) : null;
+}
+// A readable name for saving the slot's settings, unique among saved presets.
+export function presetName(kind, settings, presets) {
+  let base;
+  if (kind === 'lfo') {
+    const label = (list, v) => list.find(([id]) => id === v)?.[1] || v;
+    const timing = isAudioShape(settings.shape) ? '' : ' · ' + (settings.sync === '0' ? settings.rate.toFixed(2) + ' Hz' : label(SYNCS, settings.sync));
+    base = TARGET.get(settings.target)?.label + ' · ' + label(SHAPES, settings.shape) + timing;
+  } else base = settings.name;
+  const taken = new Set((presets?.[kind] || []).map((p) => p.name));
+  let name = base.slice(0, 40),
+    n = 2;
+  while (taken.has(name)) {
+    const suffix = ' ' + n++;
+    name = base.slice(0, 40 - suffix.length) + suffix;
+  }
+  return name;
+}
+// Adds a saved preset (newest first) and returns the new preset lists.
+export function savePreset(presets, kind, settings) {
+  const clean = kind === 'lfo' ? sanitizeLfoSettings(settings) : sanitizeMacroPreset(settings);
+  const name = presetName(kind, clean, presets);
+  const next = { lfo: [...(presets?.lfo || [])], macro: [...(presets?.macro || [])] };
+  next[kind] = [{ name, settings: clean }, ...next[kind]].slice(0, PRESET_LIMIT);
+  return { presets: next, name };
+}
+
 const SOURCE = /^(cc|note):(1[0-6]|[1-9]):(12[0-7]|1[01][0-9]|[1-9]?[0-9])$|^key:(Shift\+)?[A-Za-z][A-Za-z0-9]{0,24}$/;
 const TARGET_ID = /^[A-Za-z][\w-]{0,79}$/;
 
@@ -134,24 +229,14 @@ export function sanitizePerformance(raw) {
       return {
         name: text(r.name, 24, m.name).trim() || m.name,
         value: num(r.value, 0, 1, 0),
-        targets: (Array.isArray(r.targets) ? r.targets : [])
-          .filter((t) => t && TARGET.has(t.target))
-          .slice(0, 4)
-          .map((t) => ({ target: t.target, lo: num(t.lo, 0, 1, 0), hi: num(t.hi, 0, 1, 1) })),
+        targets: sanitizeMacroTargets(r.targets),
       };
     });
   if (Array.isArray(raw.lfos))
     base.lfos = base.lfos.map((l, i) => {
       const r = raw.lfos[i];
       if (!r || typeof r !== 'object') return l;
-      return {
-        on: r.on === true,
-        target: TARGET.has(r.target) ? r.target : l.target,
-        shape: pick(r.shape, SHAPES, l.shape),
-        sync: pick(r.sync, SYNCS, l.sync),
-        rate: num(r.rate, 0.01, 10, l.rate),
-        depth: num(r.depth, 0, 1, l.depth),
-      };
+      return { on: r.on === true, ...sanitizeLfoSettings(r, l) };
     });
   base.crossfader = num(raw.crossfader, 0, 1, 0);
   base.sceneB = text(raw.sceneB, 200, '');
@@ -159,6 +244,11 @@ export function sanitizePerformance(raw) {
   base.controlsB = deckControls(raw.controlsB);
   if (Array.isArray(raw.snapshots))
     base.snapshots = base.snapshots.map((_, i) => sanitizeSnapshot(raw.snapshots[i], i));
+  if (raw.presets && typeof raw.presets === 'object')
+    base.presets = {
+      lfo: sanitizePresetList(raw.presets.lfo, (r) => sanitizeLfoSettings(r)),
+      macro: sanitizePresetList(raw.presets.macro, sanitizeMacroPreset),
+    };
   if (Array.isArray(raw.bindings)) {
     const seen = new Set();
     base.bindings = raw.bindings
