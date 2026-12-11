@@ -6,7 +6,8 @@ The studio page stays in charge of the show. This module relays:
   * DMX frames from the studio to Art-Net or sACN lights,
   * PJ-Link commands from the studio to projectors,
   * tempo from Ableton Link or Pioneer Pro DJ Link to the studio (tempo_sync.py),
-  * the program picture from the studio to NDI, Spout or Syphon (video_out.py).
+  * the program picture from the studio to NDI, Spout or Syphon (video_out.py),
+  * NDI video from the network to the studio's live video layers (video_in.py).
 
 Only the studio page on this computer (loopback, same origin) may change the
 configuration, send lights or talk to projectors. The phone remote is off until
@@ -30,6 +31,7 @@ import uuid
 
 from tempo_sync import TempoSync
 from video_out import VideoOut, MAX_WIDTH, MAX_HEIGHT
+from video_in import NdiInput
 
 ROOT = pathlib.Path(__file__).resolve().parent
 MAX_BODY = 1 << 20
@@ -391,6 +393,7 @@ class Hub:
         self.tempo_version = 0
         self.tempo_sync = TempoSync(self.set_tempo_report)
         self.video = VideoOut()
+        self.video_in = NdiInput()
 
     def set_tempo_report(self, report):
         with self.cond:
@@ -683,6 +686,7 @@ class Hub:
         self.closed = True
         self.tempo_sync.stop()
         self.video.close()
+        self.video_in.close()
         self.osc["enabled"] = False
         self.restart_osc()
         self.remote["enabled"] = False
@@ -889,6 +893,10 @@ class StudioApi:
                 if token:
                     hub.close_studio(token[0])
             stream(self, hub, produce, on_open=opened, on_close=closed)
+        elif method == "GET" and path == "/api/video-in/sources":
+            send_json(self, hub.video_in.info())
+        elif method == "GET" and path == "/api/video-in/frame":
+            self.send_video_in(hub)
         elif method == "POST" and path == "/api/state":
             data = read_json(self, 262144)
             if not isinstance(data, dict):
@@ -950,6 +958,32 @@ class StudioApi:
             self.send_error(404, "Not found")
         return True
 
+
+    def send_video_in(self, hub):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        source = (query.get("source") or [""])[0][:256]
+        try:
+            after = int((query.get("after") or ["0"])[0])
+        except ValueError:
+            after = 0
+        preview = (query.get("preview") or [""])[0] == "1"
+        got = hub.video_in.latest(source, after, preview, wait=0.25)
+        if got is None:
+            self.send_response(204)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Video-Error", hub.video_in.error[:200].encode("ascii", "replace").decode())
+            self.end_headers()
+            return
+        seq, width, height, frame = got
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(frame)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Width", str(width))
+        self.send_header("X-Frame-Height", str(height))
+        self.send_header("X-Frame-Seq", str(seq))
+        self.end_headers()
+        self.wfile.write(frame)
 
     def receive_frame(self, hub):
         if self.headers.get("Content-Type") != "application/octet-stream":

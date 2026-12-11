@@ -55,7 +55,7 @@ jobs:
         run: |
           for t in studio-smoke features-smoke compact-layout-smoke connections-smoke \
                    show-autosave-smoke routing-list-smoke review-fixes-smoke paused-redraw-smoke \
-                   receiver-lifecycle-smoke show-clock-smoke performance-smoke cue-undo-smoke mapping-undo-smoke; do
+                   receiver-lifecycle-smoke show-clock-smoke performance-smoke cue-undo-smoke mapping-undo-smoke ndi-input-smoke; do
             echo "::group::$t"
             node "tests/$t.cjs"
             echo "::endgroup::"
