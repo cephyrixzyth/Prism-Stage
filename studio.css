@@ -1105,3 +1105,9 @@ input[type='range'] {
   justify-content: flex-end;
   gap: 8px;
 }
+.mapping-history {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 10px;
+}

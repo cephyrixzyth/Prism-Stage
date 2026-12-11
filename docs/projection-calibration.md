@@ -24,6 +24,8 @@ Resolume’s output transformation documentation describes four-corner perspecti
 
 Isadora’s shipped IzzyMap Editor has independent horizontal and vertical grid divisions. Prism exposes each axis as a node count so an operator can match the mesh density to the surface. [Local inspection](local-reference-lab.md) · [IzzyMap](https://support.troikatronix.com/support/solutions/articles/13000014931-getting-started-with-projection-mapping-in-isadora)
 
+
+**Undo** and **Redo** at the top of the Projection page step back and forward through the last 50 mapping changes: layouts, corners, masks, crops, blends and output settings. Ctrl+Z (Cmd+Z on a Mac) undoes and Ctrl+Shift+Z or Ctrl+Y redoes while the Projection page is showing and no text box has focus. Choosing which output to edit is not an undo step.
 ## Sixteen-output software check
 
 The 4 × 4 layout was exercised with sixteen independent Chromium output windows. The stage rendered two successive source patterns and sampled three positions per window per pattern. All 96 RGB samples matched the intended route. Switching back to a single projector closed the fifteen surplus windows. The test uses a 1280 × 720 master and 256 × 144 receiver windows. Run `node tests/sixteen-outputs-smoke.cjs` with the local studio open to repeat it.

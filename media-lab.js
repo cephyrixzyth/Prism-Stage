@@ -10,6 +10,7 @@ import {
   setLiveVideoChoice,
   stopCamera,
 } from './media-camera.js';
+import { isNdiChoice, listNdiSources, NDI_PREFIX, ndiChoice } from './ndi-input.js';
 import { createMediaPlayer, prepareMedia } from './media-player.js';
 import { EFFECTS } from './camera-ai.js';
 import {
@@ -346,11 +347,18 @@ function mountEditor(host, settings, onEdit) {
     pick.replaceChildren(new Option('Default camera', ''));
     for (const c of cams) pick.append(new Option(c.label, c.id));
     pick.append(new Option('Screen, window or tab…', 'screen'));
+    // NDI sources on the network, received by the launcher.
+    const ndi = await listNdiSources();
+    const remembered = isNdiChoice(choice) ? choice.slice(NDI_PREFIX.length) : '';
+    if (remembered && !ndi.includes(remembered)) ndi.push(remembered);
+    for (const name of ndi) pick.append(new Option('NDI: ' + name, ndiChoice(name)));
     pick.value = [...pick.options].some((o) => o.value === choice) ? choice : '';
   }
+  const enableLabel = () =>
+    pick.value === 'screen' ? 'Start screen capture' : isNdiChoice(pick.value) ? 'Start NDI input' : 'Enable camera';
   pick.onchange = () => {
     setLiveVideoChoice(pick.value);
-    enable.textContent = pick.value === 'screen' ? 'Start screen capture' : 'Enable camera';
+    enable.textContent = enableLabel();
     // Switching sources restarts the shared live video.
     if (cameraStatus().stream) {
       stopCamera();
@@ -358,7 +366,7 @@ function mountEditor(host, settings, onEdit) {
     }
   };
   fillPick().then(() => {
-    enable.textContent = pick.value === 'screen' ? 'Start screen capture' : 'Enable camera';
+    enable.textContent = enableLabel();
   });
   cam.append(pick, enable, disable, cameraHint);
   enable.onclick = async () => {

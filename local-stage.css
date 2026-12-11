@@ -819,3 +819,7 @@ html.learning .learn-pending {
 #storage-local-meter {
   width: 140px;
 }
+.perf-panel select.perf-preset {
+  flex: 0 1 auto;
+  max-width: 128px;
+}

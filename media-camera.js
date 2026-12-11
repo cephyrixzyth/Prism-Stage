@@ -1,3 +1,4 @@
+import { isNdiChoice, NDI_PREFIX, openNdiStream } from './ndi-input.js';
 const subscribers = new Set();
 let stream = null,
   owners = 0,
@@ -61,6 +62,7 @@ export async function listCameras() {
     .map((d, i) => ({ id: d.deviceId, label: d.label || 'Camera ' + (i + 1) }));
 }
 function requestVideo(choice) {
+  if (isNdiChoice(choice)) return openNdiStream(choice.slice(NDI_PREFIX.length));
   if (choice === 'screen') {
     if (!navigator.mediaDevices?.getDisplayMedia)
       throw new Error('Screen capture is not available in this browser.');
@@ -77,7 +79,7 @@ function requestVideo(choice) {
 // This is called only by the explicit Enable camera button.
 export async function enableCamera(choice = liveVideoChoice()) {
   if (stream || requesting) return;
-  if (!navigator.mediaDevices?.getUserMedia)
+  if (!isNdiChoice(choice) && !navigator.mediaDevices?.getUserMedia)
     throw new Error('Camera input needs a secure localhost or HTTPS page and browser camera support.');
   const ticket = ++generation;
   requesting = true;
@@ -92,6 +94,7 @@ export async function enableCamera(choice = liveVideoChoice()) {
     for (const track of stream.getVideoTracks()) track.onended = stopCamera;
   } catch (e) {
     if (ticket !== generation) return;
+    if (isNdiChoice(choice)) throw new Error(e.message || 'NDI input could not start.');
     const note =
       e.name === 'NotAllowedError' && choice === 'screen'
         ? 'Screen capture was cancelled or blocked.'
